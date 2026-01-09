@@ -1,0 +1,408 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Zombie Scape - Maze Viewer</title>
+    <style>
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            margin: 0;
+            padding: 20px;
+            background: #1a1a1a;
+            color: #e0e0e0;
+        }
+
+        .container {
+            max-width: 1400px;
+            margin: 0 auto;
+        }
+
+        h1 {
+            text-align: center;
+            color: #4CAF50;
+        }
+
+        .controls {
+            background: #2a2a2a;
+            padding: 20px;
+            border-radius: 8px;
+            margin-bottom: 20px;
+        }
+
+        .control-group {
+            display: inline-block;
+            margin-right: 20px;
+            margin-bottom: 10px;
+        }
+
+        label {
+            display: inline-block;
+            margin-right: 10px;
+            font-weight: bold;
+        }
+
+        input[type="file"] {
+            padding: 5px;
+        }
+
+        button {
+            background: #4CAF50;
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 14px;
+        }
+
+        button:hover {
+            background: #45a049;
+        }
+
+        .canvas-container {
+            text-align: center;
+            background: #2a2a2a;
+            padding: 20px;
+            border-radius: 8px;
+        }
+
+        canvas {
+            border: 2px solid #4CAF50;
+            background: #fff;
+            max-width: 100%;
+        }
+
+        .info {
+            background: #2a2a2a;
+            padding: 15px;
+            border-radius: 8px;
+            margin-top: 20px;
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+            gap: 10px;
+        }
+
+        .info-item {
+            background: #1a1a1a;
+            padding: 10px;
+            border-radius: 4px;
+        }
+
+        .info-label {
+            font-weight: bold;
+            color: #4CAF50;
+        }
+
+        .legend {
+            background: #2a2a2a;
+            padding: 15px;
+            border-radius: 8px;
+            margin-top: 20px;
+        }
+
+        .legend-item {
+            display: inline-block;
+            margin-right: 20px;
+            margin-bottom: 10px;
+        }
+
+        .legend-color {
+            display: inline-block;
+            width: 20px;
+            height: 20px;
+            border: 1px solid #666;
+            margin-right: 5px;
+            vertical-align: middle;
+        }
+
+        #errorMessage {
+            background: #d32f2f;
+            color: white;
+            padding: 15px;
+            border-radius: 4px;
+            margin-top: 20px;
+            display: none;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🧟 Zombie Scape - Maze Viewer</h1>
+
+        <div class="controls">
+            <div class="control-group">
+                <label for="fileInput">Load Maze JSON:</label>
+                <input type="file" id="fileInput" accept=".json">
+            </div>
+
+            <div class="control-group">
+                <label>
+                    <input type="checkbox" id="showGrid" checked> Show Grid
+                </label>
+            </div>
+
+            <div class="control-group">
+                <label>
+                    <input type="checkbox" id="showGraph" checked> Show Graph
+                </label>
+            </div>
+
+            <div class="control-group">
+                <label>
+                    <input type="checkbox" id="showNodes"> Show Nodes
+                </label>
+            </div>
+        </div>
+
+        <div class="canvas-container">
+            <canvas id="mazeCanvas"></canvas>
+        </div>
+
+        <div id="errorMessage"></div>
+
+        <div class="info" id="mazeInfo" style="display: none;">
+            <div class="info-item">
+                <div class="info-label">Dimensions:</div>
+                <div id="infoDimensions">-</div>
+            </div>
+            <div class="info-item">
+                <div class="info-label">Seed:</div>
+                <div id="infoSeed">-</div>
+            </div>
+            <div class="info-item">
+                <div class="info-label">Nodes:</div>
+                <div id="infoNodes">-</div>
+            </div>
+            <div class="info-item">
+                <div class="info-label">Edges:</div>
+                <div id="infoEdges">-</div>
+            </div>
+        </div>
+
+        <div class="legend">
+            <h3>Legend</h3>
+            <div class="legend-item">
+                <span class="legend-color" style="background: #333;"></span>
+                <span>Wall</span>
+            </div>
+            <div class="legend-item">
+                <span class="legend-color" style="background: #fff;"></span>
+                <span>Walkable</span>
+            </div>
+            <div class="legend-item">
+                <span class="legend-color" style="background: #2196F3;"></span>
+                <span>Graph Edge</span>
+            </div>
+            <div class="legend-item">
+                <span class="legend-color" style="background: #ff0000;"></span>
+                <span>Exit</span>
+            </div>
+            <div class="legend-item">
+                <span class="legend-color" style="background: #FFC107;"></span>
+                <span>Intersection</span>
+            </div>
+            <div class="legend-item">
+                <span class="legend-color" style="background: #4CAF50;"></span>
+                <span>Dead End</span>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let mazeData = null;
+        const canvas = document.getElementById('mazeCanvas');
+        const ctx = canvas.getContext('2d');
+
+        const CELL_PIXELS = 20; // Size of each grid cell in pixels
+
+        // File input handler
+        document.getElementById('fileInput').addEventListener('change', function(e) {
+            const file = e.target.files[0];
+            if (!file) return;
+
+            const reader = new FileReader();
+            reader.onload = function(e) {
+                try {
+                    mazeData = JSON.parse(e.target.result);
+                    displayMazeInfo();
+                    renderMaze();
+                    hideError();
+                } catch (err) {
+                    showError('Failed to parse JSON: ' + err.message);
+                }
+            };
+            reader.readAsText(file);
+        });
+
+        // Checkbox handlers
+        document.getElementById('showGrid').addEventListener('change', renderMaze);
+        document.getElementById('showGraph').addEventListener('change', renderMaze);
+        document.getElementById('showNodes').addEventListener('change', renderMaze);
+
+        function displayMazeInfo() {
+            if (!mazeData) return;
+
+            document.getElementById('mazeInfo').style.display = 'grid';
+            document.getElementById('infoDimensions').textContent =
+                `${mazeData.metadata.width} × ${mazeData.metadata.height}`;
+            document.getElementById('infoSeed').textContent =
+                mazeData.metadata.seed !== null ? mazeData.metadata.seed : 'Random';
+            document.getElementById('infoNodes').textContent = mazeData.metadata.node_count;
+            document.getElementById('infoEdges').textContent = mazeData.metadata.edge_count;
+        }
+
+        function renderMaze() {
+            if (!mazeData) return;
+
+            const width = mazeData.grid.width;
+            const height = mazeData.grid.height;
+
+            // Set canvas size
+            canvas.width = width * CELL_PIXELS;
+            canvas.height = height * CELL_PIXELS;
+
+            // Clear canvas
+            ctx.fillStyle = '#fff';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            const showGrid = document.getElementById('showGrid').checked;
+            const showGraph = document.getElementById('showGraph').checked;
+            const showNodes = document.getElementById('showNodes').checked;
+
+            // Draw grid
+            if (showGrid) {
+                drawGrid();
+            }
+
+            // Draw graph edges
+            if (showGraph) {
+                drawGraphEdges();
+            }
+
+            // Draw graph nodes
+            if (showNodes) {
+                drawGraphNodes();
+            }
+        }
+
+        function drawGrid() {
+            const cells = mazeData.grid.cells;
+
+            for (let y = 0; y < cells.length; y++) {
+                for (let x = 0; x < cells[y].length; x++) {
+                    const cellType = cells[y][x];
+
+                    if (cellType === 'wall') {
+                        ctx.fillStyle = '#333';
+                    } else {
+                        ctx.fillStyle = '#fff';
+                    }
+
+                    ctx.fillRect(
+                        x * CELL_PIXELS,
+                        y * CELL_PIXELS,
+                        CELL_PIXELS,
+                        CELL_PIXELS
+                    );
+
+                    // Draw grid lines
+                    ctx.strokeStyle = '#e0e0e0';
+                    ctx.lineWidth = 0.5;
+                    ctx.strokeRect(
+                        x * CELL_PIXELS,
+                        y * CELL_PIXELS,
+                        CELL_PIXELS,
+                        CELL_PIXELS
+                    );
+                }
+            }
+        }
+
+        function drawGraphEdges() {
+            ctx.strokeStyle = '#2196F3';
+            ctx.lineWidth = 2;
+            ctx.globalAlpha = 0.5;
+
+            const edges = mazeData.graph.edges;
+            const nodeMap = {};
+
+            // Create node lookup map
+            mazeData.graph.nodes.forEach(node => {
+                nodeMap[node.id] = node;
+            });
+
+            // Draw edges
+            edges.forEach(edge => {
+                const fromNode = nodeMap[edge.from];
+                const toNode = nodeMap[edge.to];
+
+                if (fromNode && toNode) {
+                    ctx.beginPath();
+                    ctx.moveTo(
+                        fromNode.x * CELL_PIXELS,
+                        fromNode.y * CELL_PIXELS
+                    );
+                    ctx.lineTo(
+                        toNode.x * CELL_PIXELS,
+                        toNode.y * CELL_PIXELS
+                    );
+                    ctx.stroke();
+                }
+            });
+
+            ctx.globalAlpha = 1.0;
+        }
+
+        function drawGraphNodes() {
+            const nodes = mazeData.graph.nodes;
+
+            nodes.forEach(node => {
+                const x = node.x * CELL_PIXELS;
+                const y = node.y * CELL_PIXELS;
+
+                // Set color based on node type
+                switch (node.node_type) {
+                    case 'exit':
+                        ctx.fillStyle = '#ff0000';
+                        break;
+                    case 'intersection':
+                        ctx.fillStyle = '#FFC107';
+                        break;
+                    case 'deadend':
+                        ctx.fillStyle = '#4CAF50';
+                        break;
+                    case 'corridor':
+                        ctx.fillStyle = '#9E9E9E';
+                        break;
+                    case 'start':
+                        ctx.fillStyle = '#2222FF';
+                        break;
+                    default:
+                        ctx.fillStyle = '#000';
+                }
+
+                // Draw node circle
+                ctx.beginPath();
+                ctx.arc(x, y, 4, 0, Math.PI * 2);
+                ctx.fill();
+
+                // Draw border
+                ctx.strokeStyle = '#fff';
+                ctx.lineWidth = 1;
+                ctx.stroke();
+            });
+        }
+
+        function showError(message) {
+            const errorDiv = document.getElementById('errorMessage');
+            errorDiv.textContent = message;
+            errorDiv.style.display = 'block';
+        }
+
+        function hideError() {
+            document.getElementById('errorMessage').style.display = 'none';
+        }
+    </script>
+</body>
+</html>

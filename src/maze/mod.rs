@@ -1,9 +1,11 @@
 // Maze module - graph representation and generation
 pub mod graph;
 pub mod grid;
-pub mod generator;
+pub mod back_tracker;
+pub mod braided;
 
-// Re-export commonly used types
 pub use graph::WeightedGraph;
 pub use grid::{Grid2D, CellType};
-pub use generator::{MazeGenerator, RecursiveBacktracker};
+pub use back_tracker::{RecursiveBacktracker};
+pub use braided::BraidedMazeGenerator;
+

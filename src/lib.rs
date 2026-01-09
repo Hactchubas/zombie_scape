@@ -5,8 +5,8 @@ pub mod maze;
 
 // Re-export commonly used types
 pub use types::{Vector2D, Node, NodeId, NodeType, Edge};
-pub use traits::Vector;
-pub use maze::{WeightedGraph, Grid2D, CellType, MazeGenerator, RecursiveBacktracker};
+pub use traits::{MazeGenerator, Vector};
+pub use maze::{WeightedGraph, Grid2D, CellType, RecursiveBacktracker};
 
 #[cfg(test)]
 mod tests {

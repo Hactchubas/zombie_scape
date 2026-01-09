@@ -5,22 +5,17 @@
 
 use std::collections::HashMap;
 
+use crate::traits::MazeGenerator;
 use crate::CellType;
 use crate::maze::{Grid2D, WeightedGraph};
 use crate::types::NodeType;
 use rand::Rng;
 use rand::prelude::IndexedRandom;
 
-/// Trait for maze generation algorithms
-pub trait MazeGenerator {
-    /// Generate a maze and return both grid and graph representations
-    ///
-    /// # Returns
-    /// (Grid2D, WeightedGraph) - Both representations of the same maze
-    fn generate(&mut self) -> (Grid2D, WeightedGraph);
-}
 
-/// Recursive Backtracker maze generation algorithm
+/// Recursive Backtracker maze generation algorithm for **Perfect Mazes**
+///
+/// Generates mazes with no loops - exactly one path between any two points.
 ///
 /// Algorithm:
 /// 1. Start at random cell, mark as visited
@@ -341,6 +336,7 @@ impl MazeGenerator for RecursiveBacktracker {
         (grid, graph)
     }
 }
+
 
 #[cfg(test)]
 mod tests {

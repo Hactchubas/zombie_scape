@@ -192,7 +192,7 @@
             </div>
             <div class="legend-item">
                 <span class="legend-color" style="background: #2196F3;"></span>
-                <span>Graph Edge</span>
+                <span>Start</span>
             </div>
             <div class="legend-item">
                 <span class="legend-color" style="background: #ff0000;"></span>
@@ -288,16 +288,23 @@
 
         function drawGrid() {
             const cells = mazeData.grid.cells;
+            const start_cell = mazeData.metadata.start_cell;
+            const exit_cell = mazeData.metadata.exit_cell;
 
             for (let y = 0; y < cells.length; y++) {
                 for (let x = 0; x < cells[y].length; x++) {
                     const cellType = cells[y][x];
-
-                    if (cellType === 'wall') {
-                        ctx.fillStyle = '#333';
-                    } else {
-                        ctx.fillStyle = '#fff';
+                    const nodeType = mazeData.graph.nodes.find( n => Math.floor(n.x) == x && Math.floor(n.y) == y)?.node_type
+                    const colorMap = {
+                      "start" : '#22f',
+                      "intersection" : '#ffc107',
+                      "exit" : 'f00',
+                      "deadend" : '#4caf50',
+                      "corridor" : '#00aaa0',
+                      "wall" : '#333',
+                      "walkable" : '#00aaa033'
                     }
+                    ctx.fillStyle = colorMap[nodeType] || colorMap[cellType]
 
                     ctx.fillRect(
                         x * CELL_PIXELS,

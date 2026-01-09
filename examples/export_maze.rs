@@ -3,9 +3,10 @@
 // Usage:
 //   cargo run --example export_maze > maze.json
 //   cargo run --example export_maze -- --width 20 --height 20 --seed 12345 > maze.json
+//   cargo run --example export_maze -- --type braided --loop-probability 0.3 > maze.json
 
-use serde::{Serialize, Deserialize};
-use zombie_scape::{RecursiveBacktracker, MazeGenerator, NodeType};
+use serde::{Deserialize, Serialize};
+use zombie_scape::{MazeGenerator, NodeType, RecursiveBacktracker, maze::BraidedMazeGenerator};
 
 #[derive(Serialize, Deserialize)]
 struct MazeExport {
@@ -22,6 +23,8 @@ struct MazeMetadata {
     seed: Option<u64>,
     node_count: usize,
     edge_count: usize,
+    start_cell: NodeData,
+    exit_cell: NodeData,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -38,7 +41,7 @@ struct GraphData {
     edges: Vec<EdgeData>,
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 struct NodeData {
     id: usize,
     x: f32,
@@ -59,6 +62,8 @@ fn main() {
     let mut width = 15;
     let mut height = 15;
     let mut seed: Option<u64> = Some(42);
+    let mut maze_type = "perfect".to_string();
+    let mut loop_probability = 0.3;
 
     let mut i = 1;
     while i < args.len() {
@@ -90,25 +95,83 @@ fn main() {
                     std::process::exit(1);
                 }
             }
+            "--type" | "-t" => {
+                if i + 1 < args.len() {
+                    maze_type = args[i + 1].clone();
+                    if maze_type != "perfect" && maze_type != "braided" {
+                        eprintln!("Invalid maze type. Use 'perfect' or 'braided'");
+                        std::process::exit(1);
+                    }
+                    i += 2;
+                } else {
+                    eprintln!("Missing value for --type");
+                    std::process::exit(1);
+                }
+            }
+            "--loop-probability" | "-l" => {
+                if i + 1 < args.len() {
+                    loop_probability = args[i + 1].parse().expect("Invalid loop probability");
+                    if loop_probability < 0.0 || loop_probability > 1.0 {
+                        eprintln!("Loop probability must be between 0.0 and 1.0");
+                        std::process::exit(1);
+                    }
+                    i += 2;
+                } else {
+                    eprintln!("Missing value for --loop-probability");
+                    std::process::exit(1);
+                }
+            }
             "--random" => {
                 seed = None;
                 i += 1;
             }
             _ => {
                 eprintln!("Unknown argument: {}", args[i]);
+                eprintln!("\nUsage:");
+                eprintln!("  --width, -w <num>              Maze width (default: 15)");
+                eprintln!("  --height, -h <num>             Maze height (default: 15)");
+                eprintln!("  --seed, -s <num>               Random seed (default: 42)");
+                eprintln!("  --type, -t <perfect|braided>   Maze type (default: perfect)");
+                eprintln!(
+                    "  --loop-probability, -l <0-1>   Loop density for braided mazes (default: 0.3)"
+                );
+                eprintln!("  --random                       Use random seed");
                 std::process::exit(1);
             }
         }
     }
 
-    // Generate maze
-    let mut generator = if let Some(s) = seed {
-        RecursiveBacktracker::new_seeded(width, height, 1.0, s)
-    } else {
-        RecursiveBacktracker::new(width, height, 1.0)
+    // Generate maze based on type
+    let (grid, graph) = match maze_type.as_str() {
+        "perfect" => {
+            let mut generator: Box<dyn MazeGenerator> = if let Some(s) = seed {
+                Box::new(RecursiveBacktracker::new_seeded(width, height, 1.0, s))
+            } else {
+                Box::new(RecursiveBacktracker::new(width, height, 1.0))
+            };
+            generator.generate()
+        }
+        "braided" => {
+            let mut generator: Box<dyn MazeGenerator> = if let Some(s) = seed {
+                Box::new(BraidedMazeGenerator::new_seeded(
+                    width,
+                    height,
+                    1.0,
+                    loop_probability,
+                    s,
+                ))
+            } else {
+                Box::new(BraidedMazeGenerator::new(
+                    width,
+                    height,
+                    1.0,
+                    loop_probability,
+                ))
+            };
+            generator.generate()
+        }
+        _ => unreachable!(),
     };
-
-    let (grid, graph) = generator.generate();
 
     // Convert grid to exportable format
     let mut cells = Vec::new();
@@ -173,6 +236,8 @@ fn main() {
             seed,
             node_count: graph.node_count(),
             edge_count: graph.edge_count(),
+            start_cell: graph_data.nodes[0].clone(),
+            exit_cell: graph_data.nodes.last().expect("Should have a exit node").clone(),
         },
         grid: grid_data,
         graph: graph_data,
@@ -181,5 +246,4 @@ fn main() {
     // Output as pretty JSON
     let json = serde_json::to_string_pretty(&export).expect("Failed to serialize maze");
     println!("{}", json);
-
 }

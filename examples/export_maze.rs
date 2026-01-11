@@ -5,7 +5,6 @@
 //   cargo run --example export_maze -- --width 20 --height 20 --seed 12345 > maze.json
 //   cargo run --example export_maze -- --type braided --loop-probability 0.3 > maze.json
 
-
 use serde::{Deserialize, Serialize};
 use zombie_scape::{
     MazeGenerator, Node, RecursiveBacktracker, maze::BraidedMazeGenerator, pathfinding::PathFinder,
@@ -51,10 +50,6 @@ struct NodeData {
 }
 
 impl From<&Node> for NodeData {
-    /// Convert a graph Node to exportable NodeData format
-    ///
-    /// Extracts node properties and converts them to a serializable format
-    /// suitable for JSON export and visualization.
     fn from(node: &Node) -> Self {
         let id = node.id().as_usize();
 
@@ -197,15 +192,38 @@ fn main() {
         _ => unreachable!(),
     };
 
-    // Convert grid to exportable format
+    // Calculate shortest path from start to exit using Dijkstra's algorithm
+    // We do this before grid export so we can mark path cells
+    let path_finder = PathFinder::new(&graph);
+    let start_node = graph.start_node().id();
+    let exit_node = graph.exit_node().id();
+
+    // Get grid coordinates of all cells in the path
+    let grid_path_cells = if let Some(path) = path_finder.dijkstra(start_node, exit_node) {
+        // Expand graph-based path to include all grid cells (corridors included)
+        path_finder.expand_path_to_grid(&path, &grid)
+    } else {
+        Vec::new()
+    };
+
+    // Convert grid to exportable format, marking path cells
     let mut cells = Vec::new();
     for y in 0..grid.height() {
         let mut row = Vec::new();
         for x in 0..grid.width() {
-            let cell_type = match grid.get_cell(x, y) {
-                Some(zombie_scape::CellType::Wall) => "wall",
-                Some(zombie_scape::CellType::Walkable) => "walkable",
-                None => "wall",
+            // Check if this cell is in the path
+            let is_path_cell = grid_path_cells.iter().any(|(px, py)| *px == x && *py == y);
+
+            let cell_type = if is_path_cell {
+                // Mark path cells (including corridors between graph nodes)
+                "path"
+            } else {
+                // Normal cells
+                match grid.get_cell(x, y) {
+                    Some(zombie_scape::CellType::Wall) => "wall",
+                    Some(zombie_scape::CellType::Walkable) => "walkable",
+                    None => "wall",
+                }
             };
             row.push(cell_type.to_string());
         }
@@ -220,7 +238,7 @@ fn main() {
     };
 
     // Convert graph to exportable format
-    let mut nodes: Vec<NodeData> = graph.nodes().values().map(|node| node.into()).collect();
+    let nodes: Vec<NodeData> = graph.nodes().values().map(|node| node.into()).collect();
 
     let mut edges = Vec::new();
     for (from_id, edge_list) in graph.edges() {
@@ -231,23 +249,6 @@ fn main() {
                 weight: edge.weight,
             });
         }
-    }
-
-    // Calculate shortest path from start to exit using Dijkstra's algorithm
-    // This demonstrates the pathfinding functionality and marks path nodes
-    // for visualization in the viewer
-    let path_finder = PathFinder::new(&graph);
-    let start_node = graph.start_node().id();
-    let exit_node = graph.exit_node().id();
-
-    if let Some(path) = path_finder.dijkstra(start_node, exit_node) {
-        // Mark all nodes along the computed path (except start and exit)
-        // so they can be visualized differently in the viewer
-        nodes.iter_mut().for_each(|grid_node| {
-            if grid_node.node_type != "start" && grid_node.node_type != "exit" && path.nodes.iter().any(|path_node| path_node.as_usize() == grid_node.id) {
-                grid_node.node_type = "path".to_string();
-            }
-        });
     }
 
     let graph_data = GraphData { nodes, edges };

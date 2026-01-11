@@ -32,7 +32,81 @@ use std::{
     collections::{BinaryHeap, HashMap},
 };
 
-use crate::{NodeId, WeightedGraph};
+use crate::{Grid2D, NodeId, WeightedGraph};
+
+/// Trace a straight line between two grid cells using Bresenham's line algorithm
+///
+/// Returns all grid cells along the line from start to end (inclusive).
+/// This is used to expand graph-based paths (which only include key nodes)
+/// into grid-based paths (which include all corridor cells).
+///
+/// # Algorithm
+/// Uses Bresenham's line algorithm, which efficiently rasterizes a line using
+/// only integer arithmetic. The algorithm works in all 8 octants (all directions)
+/// and guarantees a connected path with no gaps.
+///
+/// # Arguments
+/// * `start` - Starting grid cell (x, y)
+/// * `end` - Ending grid cell (x, y)
+///
+/// # Returns
+/// Vector of all grid cells along the line, from start to end (inclusive)
+///
+/// # Examples
+/// ```rust,ignore
+/// let cells = trace_line((0, 0), (5, 0)); // Horizontal line
+/// assert_eq!(cells.len(), 6); // 0,1,2,3,4,5
+///
+/// let cells = trace_line((0, 0), (3, 3)); // Diagonal line
+/// assert_eq!(cells, vec![(0,0), (1,1), (2,2), (3,3)]);
+/// ```
+fn trace_line(start: (usize, usize), end: (usize, usize)) -> Vec<(usize, usize)> {
+    let mut cells = Vec::new();
+
+    // Convert to signed integers for calculation
+    let (x0, y0) = (start.0 as isize, start.1 as isize);
+    let (x1, y1) = (end.0 as isize, end.1 as isize);
+
+    // Calculate deltas
+    let dx = (x1 - x0).abs();
+    let dy = (y1 - y0).abs();
+
+    // Determine step direction
+    let sx = if x0 < x1 { 1 } else { -1 };
+    let sy = if y0 < y1 { 1 } else { -1 };
+
+    // Initialize error term
+    let mut err = dx - dy;
+    let mut x = x0;
+    let mut y = y0;
+
+    loop {
+        // Add current cell to path
+        cells.push((x as usize, y as usize));
+
+        // Check if we've reached the end
+        if x == x1 && y == y1 {
+            break;
+        }
+
+        // Calculate error for next step
+        let e2 = 2 * err;
+
+        // Step in x direction if needed
+        if e2 > -dy {
+            err -= dy;
+            x += sx;
+        }
+
+        // Step in y direction if needed
+        if e2 < dx {
+            err += dx;
+            y += sy;
+        }
+    }
+
+    cells
+}
 
 /// Represents a path through the graph from start to goal
 ///
@@ -176,6 +250,89 @@ impl<'a> PathFinder<'a> {
         path.reverse();
         Path { nodes: path, cost }
     }
+
+    /// Expand a graph-based path into a grid-based path
+    ///
+    /// Converts a path of NodeIds into a sequence of grid cell coordinates
+    /// by tracing straight lines between consecutive nodes. This fills in all
+    /// intermediate corridor cells between the key graph nodes.
+    ///
+    /// # Algorithm
+    /// For each pair of consecutive nodes:
+    /// 1. Convert node world positions to grid coordinates
+    /// 2. Trace a straight line between them using Bresenham's algorithm
+    /// 3. Collect all cells along the line
+    /// 4. Concatenate segments, avoiding duplicates at junctions
+    ///
+    /// # Arguments
+    /// * `path` - The graph-based path to expand
+    /// * `grid` - The 2D grid representing the maze layout
+    ///
+    /// # Returns
+    /// A vector of (x, y) grid coordinates representing the complete path,
+    /// including all intermediate corridor cells
+    ///
+    /// # Example
+    /// ```rust,ignore
+    /// let pathfinder = PathFinder::new(&graph);
+    /// if let Some(path) = pathfinder.dijkstra(start, goal) {
+    ///     let grid_cells = pathfinder.expand_path_to_grid(&path, &grid);
+    ///     // grid_cells now contains every cell to traverse from start to goal
+    /// }
+    /// ```
+    pub fn expand_path_to_grid(&self, path: &Path, grid: &Grid2D) -> Vec<(usize, usize)> {
+        if path.nodes.is_empty() {
+            return Vec::new();
+        }
+
+        if path.nodes.len() == 1 {
+            // Single node path - just return that cell
+            let node = self
+                .graph
+                .get_node(path.nodes[0])
+                .expect("Node should exist");
+            let grid_pos = grid
+                .world_to_grid(node.position())
+                .expect("Node position should be within grid bounds");
+            return vec![grid_pos];
+        }
+
+        let mut grid_path = Vec::new();
+
+        // For each consecutive pair of nodes
+        for i in 0..path.nodes.len() - 1 {
+            let start_node = self
+                .graph
+                .get_node(path.nodes[i])
+                .expect("Start node should exist in graph");
+            let end_node = self
+                .graph
+                .get_node(path.nodes[i + 1])
+                .expect("End node should exist in graph");
+
+            // Convert world positions to grid coordinates
+            let start_grid = grid
+                .world_to_grid(start_node.position())
+                .expect("Start node position should be within grid bounds");
+            let end_grid = grid
+                .world_to_grid(end_node.position())
+                .expect("End node position should be within grid bounds");
+
+            // Trace line between these grid cells
+            let segment = trace_line(start_grid, end_grid);
+
+            // Add segment to path, avoiding duplicates at junction points
+            if i == 0 {
+                // First segment - add all cells
+                grid_path.extend(segment);
+            } else {
+                // Subsequent segments - skip first cell to avoid duplicate at junction
+                grid_path.extend(segment.iter().skip(1).copied());
+            }
+        }
+
+        grid_path
+    }
 }
 
 /// Internal state for Dijkstra's priority queue
@@ -220,7 +377,7 @@ impl PartialOrd for State {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{NodeType, Vector2D, WeightedGraph};
+    use crate::{CellType, NodeType, Vector2D, WeightedGraph};
 
     /// Helper function to create a simple linear graph: A -> B -> C
     fn create_linear_graph() -> (WeightedGraph, NodeId, NodeId, NodeId) {
@@ -470,5 +627,151 @@ mod tests {
 
         assert_eq!(path.cost, 0.0);
         assert_eq!(path.nodes.len(), 3);
+    }
+
+    // Tests for trace_line function
+    #[test]
+    fn test_trace_line_horizontal() {
+        // Test (0,0) to (5,0) - horizontal line
+        let line = trace_line((0, 0), (5, 0));
+        assert_eq!(line.len(), 6);
+        assert_eq!(line, vec![(0, 0), (1, 0), (2, 0), (3, 0), (4, 0), (5, 0)]);
+    }
+
+    #[test]
+    fn test_trace_line_vertical() {
+        // Test (0,0) to (0,5) - vertical line
+        let line = trace_line((0, 0), (0, 5));
+        assert_eq!(line.len(), 6);
+        assert_eq!(line[0], (0, 0));
+        assert_eq!(line[5], (0, 5));
+        // Verify all cells are in same column
+        for cell in &line {
+            assert_eq!(cell.0, 0);
+        }
+    }
+
+    #[test]
+    fn test_trace_line_diagonal() {
+        // Test (0,0) to (3,3) - perfect diagonal
+        let line = trace_line((0, 0), (3, 3));
+        assert_eq!(line.len(), 4);
+        assert_eq!(line, vec![(0, 0), (1, 1), (2, 2), (3, 3)]);
+    }
+
+    #[test]
+    fn test_trace_line_reverse() {
+        // Test that reverse direction works and has same length
+        let forward = trace_line((0, 0), (5, 0));
+        let backward = trace_line((5, 0), (0, 0));
+        assert_eq!(forward.len(), backward.len());
+
+        // First element of forward should be last of backward
+        assert_eq!(forward[0], backward[backward.len() - 1]);
+        assert_eq!(forward[forward.len() - 1], backward[0]);
+    }
+
+    #[test]
+    fn test_trace_line_same_point() {
+        // Test same start and end
+        let line = trace_line((5, 5), (5, 5));
+        assert_eq!(line.len(), 1);
+        assert_eq!(line[0], (5, 5));
+    }
+
+    // Tests for expand_to_grid method
+    #[test]
+    fn test_expand_to_grid_empty_path() {
+        // Test empty path
+        let path = Path {
+            nodes: vec![],
+            cost: 0.0,
+        };
+        let graph = WeightedGraph::new();
+        let grid = Grid2D::new(10, 10, 1.0, CellType::Walkable);
+        let pathfinder = PathFinder::new(&graph);
+
+        let grid_path = pathfinder.expand_path_to_grid(&path, &grid);
+        assert!(grid_path.is_empty());
+    }
+
+    #[test]
+    fn test_expand_to_grid_single_node() {
+        // Test single node path
+        let mut graph = WeightedGraph::new();
+        let grid = Grid2D::new(10, 10, 1.0, CellType::Walkable);
+
+        let node_id = graph.add_node(Vector2D::from_coords(0.5, 0.5), NodeType::Start);
+
+        let path = Path {
+            nodes: vec![node_id],
+            cost: 0.0,
+        };
+        let pathfinder = PathFinder::new(&graph);
+        let grid_path = pathfinder.expand_path_to_grid(&path, &grid);
+
+        assert_eq!(grid_path.len(), 1);
+        assert_eq!(grid_path[0], (0, 0));
+    }
+
+    #[test]
+    fn test_expand_to_grid_linear_path() {
+        // Test path with 3 nodes in a line
+        let mut graph = WeightedGraph::new();
+        let grid = Grid2D::new(10, 10, 1.0, CellType::Walkable);
+
+        let n1 = graph.add_node(Vector2D::from_coords(0.5, 0.5), NodeType::Start);
+        let n2 = graph.add_node(Vector2D::from_coords(5.5, 0.5), NodeType::Corridor);
+        let n3 = graph.add_node(Vector2D::from_coords(9.5, 0.5), NodeType::Exit);
+
+        graph.add_bidirectional_edge(n1, n2, 5.0);
+        graph.add_bidirectional_edge(n2, n3, 4.0);
+
+        let path = Path {
+            nodes: vec![n1, n2, n3],
+            cost: 9.0,
+        };
+        let pathfinder = PathFinder::new(&graph);
+        let grid_path = pathfinder.expand_path_to_grid(&path, &grid);
+
+        // Should have 10 cells: (0,0) to (9,0)
+        assert_eq!(grid_path.len(), 10);
+        assert_eq!(grid_path[0], (0, 0));
+        assert_eq!(grid_path[9], (9, 0));
+
+        // Verify no duplicates
+        let unique_count: std::collections::HashSet<_> = grid_path.iter().collect();
+        assert_eq!(unique_count.len(), grid_path.len());
+    }
+
+    #[test]
+    fn test_expand_to_grid_l_shaped_path() {
+        // Test L-shaped path (horizontal then vertical)
+        let mut graph = WeightedGraph::new();
+        let grid = Grid2D::new(10, 10, 1.0, CellType::Walkable);
+
+        let n1 = graph.add_node(Vector2D::from_coords(0.5, 0.5), NodeType::Start);
+        let n2 = graph.add_node(Vector2D::from_coords(5.5, 0.5), NodeType::Intersection);
+        let n3 = graph.add_node(Vector2D::from_coords(5.5, 5.5), NodeType::Exit);
+
+        graph.add_bidirectional_edge(n1, n2, 5.0);
+        graph.add_bidirectional_edge(n2, n3, 5.0);
+
+        let path = Path {
+            nodes: vec![n1, n2, n3],
+            cost: 10.0,
+        };
+        let pathfinder = PathFinder::new(&graph);
+        let grid_path = pathfinder.expand_path_to_grid(&path, &grid);
+
+        // Should have 11 cells: 6 horizontal + 6 vertical - 1 duplicate at corner
+        assert_eq!(grid_path.len(), 11);
+        assert_eq!(grid_path[0], (0, 0)); // Start
+        assert_eq!(grid_path[5], (5, 0)); // Corner
+        assert_eq!(grid_path[10], (5, 5)); // End
+
+        // Verify no duplicates
+        let unique_count: std::collections::HashSet<_> = grid_path.iter().collect();
+        assert_eq!(unique_count.len(), grid_path.len());
     }
 }

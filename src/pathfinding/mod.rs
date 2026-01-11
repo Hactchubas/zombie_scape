@@ -13,7 +13,7 @@
 //!
 //! # Usage
 //!
-//! ```rust,ignore
+//! ```rust, ignore
 //! use zombie_scape::pathfinding::PathFinder;
 //! use zombie_scape::WeightedGraph;
 //!
@@ -214,5 +214,261 @@ impl Ord for State {
 impl PartialOrd for State {
     fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
         Some(self.cmp(other))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{NodeType, Vector2D, WeightedGraph};
+
+    /// Helper function to create a simple linear graph: A -> B -> C
+    fn create_linear_graph() -> (WeightedGraph, NodeId, NodeId, NodeId) {
+        let mut graph = WeightedGraph::new();
+        let a = graph.add_node(Vector2D::from_coords(0.0, 0.0), NodeType::Start);
+        let b = graph.add_node(Vector2D::from_coords(10.0, 0.0), NodeType::Corridor);
+        let c = graph.add_node(Vector2D::from_coords(20.0, 0.0), NodeType::Exit);
+
+        graph.add_bidirectional_edge(a, b, 10.0);
+        graph.add_bidirectional_edge(b, c, 10.0);
+
+        (graph, a, b, c)
+    }
+
+    /// Helper function to create a graph with multiple paths
+    /// Creates a diamond shape:
+    ///     B(cost 5)
+    ///    / \
+    ///   A   D
+    ///    \ /
+    ///     C(cost 15)
+    fn create_diamond_graph() -> (WeightedGraph, NodeId, NodeId, NodeId, NodeId) {
+        let mut graph = WeightedGraph::new();
+        let a = graph.add_node(Vector2D::from_coords(0.0, 0.0), NodeType::Start);
+        let b = graph.add_node(Vector2D::from_coords(5.0, 5.0), NodeType::Corridor);
+        let c = graph.add_node(Vector2D::from_coords(5.0, -5.0), NodeType::Corridor);
+        let d = graph.add_node(Vector2D::from_coords(10.0, 0.0), NodeType::Exit);
+
+        // Upper path (A -> B -> D) has total cost 10
+        graph.add_bidirectional_edge(a, b, 5.0);
+        graph.add_bidirectional_edge(b, d, 5.0);
+
+        // Lower path (A -> C -> D) has total cost 30
+        graph.add_bidirectional_edge(a, c, 15.0);
+        graph.add_bidirectional_edge(c, d, 15.0);
+
+        (graph, a, b, c, d)
+    }
+
+    #[test]
+    fn test_pathfinder_creation() {
+        let graph = WeightedGraph::new();
+        let pathfinder = PathFinder::new(&graph);
+        // Just verify it compiles and creates successfully
+        assert_eq!(pathfinder.graph.node_count(), 0);
+    }
+
+    #[test]
+    fn test_dijkstra_simple_path() {
+        let (graph, a, _b, c) = create_linear_graph();
+        let pathfinder = PathFinder::new(&graph);
+
+        let path = pathfinder.dijkstra(a, c).expect("Path should exist");
+
+        assert_eq!(path.nodes.len(), 3); // A -> B -> C
+        assert_eq!(path.nodes[0], a);
+        assert_eq!(path.nodes[2], c);
+        assert_eq!(path.cost, 20.0); // 10 + 10
+    }
+
+    #[test]
+    fn test_dijkstra_single_step() {
+        let (graph, a, b, _c) = create_linear_graph();
+        let pathfinder = PathFinder::new(&graph);
+
+        let path = pathfinder.dijkstra(a, b).expect("Path should exist");
+
+        assert_eq!(path.nodes.len(), 2); // A -> B
+        assert_eq!(path.nodes[0], a);
+        assert_eq!(path.nodes[1], b);
+        assert_eq!(path.cost, 10.0);
+    }
+
+    #[test]
+    fn test_dijkstra_same_node() {
+        let (graph, a, _b, _c) = create_linear_graph();
+        let pathfinder = PathFinder::new(&graph);
+
+        let path = pathfinder.dijkstra(a, a).expect("Path should exist");
+
+        assert_eq!(path.nodes.len(), 1); // Just A
+        assert_eq!(path.nodes[0], a);
+        assert_eq!(path.cost, 0.0);
+    }
+
+    #[test]
+    fn test_dijkstra_chooses_shortest_path() {
+        let (graph, a, b, c, d) = create_diamond_graph();
+        let pathfinder = PathFinder::new(&graph);
+
+        let path = pathfinder.dijkstra(a, d).expect("Path should exist");
+
+        // Should take upper path (A -> B -> D) with cost 10, not lower path with cost 30
+        assert_eq!(path.cost, 10.0);
+        assert_eq!(path.nodes.len(), 3);
+        assert_eq!(path.nodes[0], a);
+        assert_eq!(path.nodes[1], b); // Should go through B, not C
+        assert_eq!(path.nodes[2], d);
+
+        // Verify it didn't use the longer path
+        assert!(!path.nodes.contains(&c));
+    }
+
+    #[test]
+    fn test_dijkstra_reverse_path() {
+        let (graph, a, _b, c) = create_linear_graph();
+        let pathfinder = PathFinder::new(&graph);
+
+        // Test path from C to A (reverse direction)
+        let path = pathfinder.dijkstra(c, a).expect("Path should exist");
+
+        assert_eq!(path.nodes.len(), 3); // C -> B -> A
+        assert_eq!(path.nodes[0], c);
+        assert_eq!(path.nodes[2], a);
+        assert_eq!(path.cost, 20.0);
+    }
+
+    #[test]
+    fn test_dijkstra_no_path_disconnected() {
+        let mut graph = WeightedGraph::new();
+        let a = graph.add_node(Vector2D::from_coords(0.0, 0.0), NodeType::Start);
+        let b = graph.add_node(Vector2D::from_coords(10.0, 0.0), NodeType::Corridor);
+        // No edge between A and B - they're disconnected
+
+        let pathfinder = PathFinder::new(&graph);
+        let result = pathfinder.dijkstra(a, b);
+
+        assert!(result.is_none(), "Should return None for disconnected nodes");
+    }
+
+    #[test]
+    fn test_dijkstra_invalid_start_node() {
+        let (graph, _a, _b, c) = create_linear_graph();
+        let pathfinder = PathFinder::new(&graph);
+
+        let invalid_id = NodeId::new(999);
+        let result = pathfinder.dijkstra(invalid_id, c);
+
+        assert!(result.is_none(), "Should return None for invalid start node");
+    }
+
+    #[test]
+    fn test_dijkstra_invalid_goal_node() {
+        let (graph, a, _b, _c) = create_linear_graph();
+        let pathfinder = PathFinder::new(&graph);
+
+        let invalid_id = NodeId::new(999);
+        let result = pathfinder.dijkstra(a, invalid_id);
+
+        assert!(result.is_none(), "Should return None for invalid goal node");
+    }
+
+    #[test]
+    fn test_dijkstra_complex_graph() {
+        // Create a more complex graph to ensure algorithm handles complexity
+        let mut graph = WeightedGraph::new();
+
+        // Create a grid-like structure
+        let n1 = graph.add_node(Vector2D::from_coords(0.0, 0.0), NodeType::Start);
+        let n2 = graph.add_node(Vector2D::from_coords(10.0, 0.0), NodeType::Corridor);
+        let n3 = graph.add_node(Vector2D::from_coords(20.0, 0.0), NodeType::Corridor);
+        let n4 = graph.add_node(Vector2D::from_coords(0.0, 10.0), NodeType::Corridor);
+        let n5 = graph.add_node(Vector2D::from_coords(10.0, 10.0), NodeType::Corridor);
+        let n6 = graph.add_node(Vector2D::from_coords(20.0, 10.0), NodeType::Exit);
+
+        // Connect nodes with various weights
+        graph.add_bidirectional_edge(n1, n2, 1.0);
+        graph.add_bidirectional_edge(n2, n3, 1.0);
+        graph.add_bidirectional_edge(n3, n6, 1.0);
+        graph.add_bidirectional_edge(n1, n4, 5.0);
+        graph.add_bidirectional_edge(n4, n5, 1.0);
+        graph.add_bidirectional_edge(n5, n6, 1.0);
+        graph.add_bidirectional_edge(n2, n5, 1.0);
+
+        let pathfinder = PathFinder::new(&graph);
+        let path = pathfinder.dijkstra(n1, n6).expect("Path should exist");
+
+        // Optimal path should be n1 -> n2 -> n3 -> n6 with cost 3.0
+        assert_eq!(path.cost, 3.0);
+        assert_eq!(path.nodes[0], n1);
+        assert_eq!(path.nodes[path.nodes.len() - 1], n6);
+    }
+
+    #[test]
+    fn test_state_ordering_for_min_heap() {
+        use std::collections::BinaryHeap;
+
+        let state1 = State { cost: 10.0, position: NodeId::new(0) };
+        let state2 = State { cost: 5.0, position: NodeId::new(1) };
+        let state3 = State { cost: 15.0, position: NodeId::new(2) };
+
+        let mut heap = BinaryHeap::new();
+        heap.push(state1);
+        heap.push(state2);
+        heap.push(state3);
+
+        // Should pop in order of increasing cost (min-heap behavior)
+        let first = heap.pop().unwrap();
+        assert_eq!(first.cost, 5.0);
+
+        let second = heap.pop().unwrap();
+        assert_eq!(second.cost, 10.0);
+
+        let third = heap.pop().unwrap();
+        assert_eq!(third.cost, 15.0);
+    }
+
+    #[test]
+    fn test_state_equality() {
+        let state1 = State { cost: 10.0, position: NodeId::new(5) };
+        let state2 = State { cost: 10.0, position: NodeId::new(5) };
+        let state3 = State { cost: 10.0, position: NodeId::new(6) };
+        let state4 = State { cost: 11.0, position: NodeId::new(5) };
+
+        assert_eq!(state1, state2);
+        assert_ne!(state1, state3);
+        assert_ne!(state1, state4);
+    }
+
+    #[test]
+    fn test_path_structure() {
+        let nodes = vec![NodeId::new(0), NodeId::new(1), NodeId::new(2)];
+        let cost = 42.5;
+
+        let path = Path {
+            nodes: nodes.clone(),
+            cost,
+        };
+
+        assert_eq!(path.nodes, nodes);
+        assert_eq!(path.cost, 42.5);
+        assert_eq!(path.nodes.len(), 3);
+    }
+
+    #[test]
+    fn test_dijkstra_with_zero_weight_edges() {
+        let mut graph = WeightedGraph::new();
+        let a = graph.add_node(Vector2D::from_coords(0.0, 0.0), NodeType::Start);
+        let b = graph.add_node(Vector2D::from_coords(10.0, 0.0), NodeType::Corridor);
+        let c = graph.add_node(Vector2D::from_coords(20.0, 0.0), NodeType::Exit);
+
+        graph.add_bidirectional_edge(a, b, 0.0);
+        graph.add_bidirectional_edge(b, c, 0.0);
+
+        let pathfinder = PathFinder::new(&graph);
+        let path = pathfinder.dijkstra(a, c).expect("Path should exist");
+
+        assert_eq!(path.cost, 0.0);
+        assert_eq!(path.nodes.len(), 3);
     }
 }

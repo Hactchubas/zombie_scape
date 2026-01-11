@@ -401,4 +401,78 @@ mod tests {
         // Try to add edge to non-existent node
         graph.add_edge(id, NodeId::new(999), 10.0);
     }
+
+    #[test]
+    fn test_start_node() {
+        let mut graph = WeightedGraph::new();
+
+        // Add various node types
+        graph.add_node(Vector2D::from_coords(0.0, 0.0), NodeType::Intersection);
+        let start_id = graph.add_node(Vector2D::from_coords(5.0, 5.0), NodeType::Start);
+        graph.add_node(Vector2D::from_coords(10.0, 10.0), NodeType::Exit);
+
+        let start = graph.start_node();
+
+        assert_eq!(start.id(), start_id);
+        assert_eq!(start.node_type(), NodeType::Start);
+        assert_eq!(start.position(), Vector2D::from_coords(5.0, 5.0));
+    }
+
+    #[test]
+    fn test_exit_node() {
+        let mut graph = WeightedGraph::new();
+
+        // Add various node types
+        graph.add_node(Vector2D::from_coords(0.0, 0.0), NodeType::Start);
+        graph.add_node(Vector2D::from_coords(5.0, 5.0), NodeType::Corridor);
+        let exit_id = graph.add_node(Vector2D::from_coords(10.0, 10.0), NodeType::Exit);
+
+        let exit = graph.exit_node();
+
+        assert_eq!(exit.id(), exit_id);
+        assert_eq!(exit.node_type(), NodeType::Exit);
+        assert_eq!(exit.position(), Vector2D::from_coords(10.0, 10.0));
+    }
+
+    #[test]
+    #[should_panic(expected = "must always have a start node")]
+    fn test_start_node_missing() {
+        let mut graph = WeightedGraph::new();
+
+        // Add nodes but no Start node
+        graph.add_node(Vector2D::from_coords(0.0, 0.0), NodeType::Intersection);
+        graph.add_node(Vector2D::from_coords(10.0, 10.0), NodeType::Exit);
+
+        // Should panic because there's no start node
+        graph.start_node();
+    }
+
+    #[test]
+    #[should_panic(expected = "must always have an exit node")]
+    fn test_exit_node_missing() {
+        let mut graph = WeightedGraph::new();
+
+        // Add nodes but no Exit node
+        graph.add_node(Vector2D::from_coords(0.0, 0.0), NodeType::Start);
+        graph.add_node(Vector2D::from_coords(5.0, 5.0), NodeType::Corridor);
+
+        // Should panic because there's no exit node
+        graph.exit_node();
+    }
+
+    #[test]
+    fn test_start_and_exit_in_same_graph() {
+        let mut graph = WeightedGraph::new();
+
+        let start_id = graph.add_node(Vector2D::from_coords(0.0, 0.0), NodeType::Start);
+        graph.add_node(Vector2D::from_coords(5.0, 5.0), NodeType::Corridor);
+        let exit_id = graph.add_node(Vector2D::from_coords(10.0, 10.0), NodeType::Exit);
+
+        let start = graph.start_node();
+        let exit = graph.exit_node();
+
+        assert_eq!(start.id(), start_id);
+        assert_eq!(exit.id(), exit_id);
+        assert_ne!(start.id(), exit.id());
+    }
 }

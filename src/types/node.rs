@@ -210,4 +210,54 @@ mod tests {
             assert_eq!(node.node_type(), node_type);
         }
     }
+
+    #[test]
+    fn test_nodetype_to_string_conversion() {
+        // Test From<NodeType> for String implementation
+        let intersection: String = NodeType::Intersection.into();
+        assert_eq!(intersection, "intersection");
+
+        let corridor: String = NodeType::Corridor.into();
+        assert_eq!(corridor, "corridor");
+
+        let exit: String = NodeType::Exit.into();
+        assert_eq!(exit, "exit");
+
+        let deadend: String = NodeType::DeadEnd.into();
+        assert_eq!(deadend, "deadend");
+
+        let start: String = NodeType::Start.into();
+        assert_eq!(start, "start");
+    }
+
+    #[test]
+    fn test_nodetype_string_conversion_all_lowercase() {
+        // Ensure all conversions produce lowercase strings
+        let all_types = vec![
+            NodeType::Intersection,
+            NodeType::Corridor,
+            NodeType::Exit,
+            NodeType::DeadEnd,
+            NodeType::Start,
+        ];
+
+        for node_type in all_types {
+            let string_repr: String = node_type.into();
+            assert_eq!(
+                string_repr,
+                string_repr.to_lowercase(),
+                "NodeType string representation should be lowercase"
+            );
+        }
+    }
+
+    #[test]
+    fn test_nodetype_string_conversion_from_trait() {
+        // Test using String::from() syntax (uses the From trait)
+        assert_eq!(String::from(NodeType::Intersection), "intersection");
+        assert_eq!(String::from(NodeType::Corridor), "corridor");
+        assert_eq!(String::from(NodeType::Exit), "exit");
+        assert_eq!(String::from(NodeType::DeadEnd), "deadend");
+        assert_eq!(String::from(NodeType::Start), "start");
+    }
 }

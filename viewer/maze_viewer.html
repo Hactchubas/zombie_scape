@@ -181,7 +181,7 @@
         </div>
 
         <div class="legend">
-            <h3>Legend</h3>
+            <h3>Legend - Cells</h3>
             <div class="legend-item">
                 <span class="legend-color" style="background: #333;"></span>
                 <span>Wall</span>
@@ -191,20 +191,33 @@
                 <span>Walkable</span>
             </div>
             <div class="legend-item">
-                <span class="legend-color" style="background: #2196F3;"></span>
-                <span>Start</span>
+                <span class="legend-color" style="background: #22f;"></span>
+                <span>Start Node</span>
             </div>
             <div class="legend-item">
                 <span class="legend-color" style="background: #ff0000;"></span>
-                <span>Exit</span>
+                <span>Exit Node</span>
             </div>
             <div class="legend-item">
                 <span class="legend-color" style="background: #FFC107;"></span>
-                <span>Intersection</span>
+                <span>Intersection Node</span>
             </div>
             <div class="legend-item">
                 <span class="legend-color" style="background: #4CAF50;"></span>
-                <span>Dead End</span>
+                <span>Dead End Node</span>
+            </div>
+            <h3 style="margin-top: 15px;">Legend - Pathfinding</h3>
+            <div class="legend-item">
+                <span class="legend-color" style="background: #9C27B0;"></span>
+                <span>Optimal Path (Both Algorithms)</span>
+            </div>
+            <div class="legend-item">
+                <span class="legend-color" style="background: #03A9F4;"></span>
+                <span>Dijkstra Only</span>
+            </div>
+            <div class="legend-item">
+                <span class="legend-color" style="background: #CDDC39;"></span>
+                <span>A* Only (Rare)</span>
             </div>
         </div>
     </div>
@@ -301,7 +314,10 @@
                       // "corridor" : '#00aaa0',
                       "wall" : '#333',
                       "walkable" : '#fff',
-                      "path" : '#00aaa0'
+                      "path" : '#00aaa0',
+                      "path:dijkstra:a_star" : '#9C27B0',  // Purple - optimal path found by both
+                      "path:dijkstra" : '#03A9F4',          // Light Blue - Dijkstra only (extra exploration)
+                      "path:a_star" : '#CDDC39'             // Lime - A* only (rare, shouldn't happen)
                     }
                     ctx.fillStyle = colorMap[nodeType] || colorMap[cellType]
 

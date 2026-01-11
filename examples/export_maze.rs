@@ -1,5 +1,19 @@
 // Example: Generate a maze and export as JSON for visualization
 //
+// This example generates a maze and exports it with pathfinding information from both
+// Dijkstra and A* algorithms. The JSON output includes cell types that indicate which
+// algorithm(s) included each cell in the optimal path:
+//
+// Cell types:
+//   - "wall": Impassable wall cell
+//   - "walkable": Passable corridor cell (not in any path)
+//   - "path:dijkstra:a_star": Cell in both Dijkstra and A* paths (optimal path)
+//   - "path:dijkstra": Cell only in Dijkstra path (extra exploration, rare)
+//   - "path:a_star": Cell only in A* path (shouldn't occur with optimal algorithms)
+//
+// This visualization allows comparison of the two algorithms. Typically, both find the
+// same optimal path, so most path cells will be "path:dijkstra:a_star".
+//
 // Usage:
 //   cargo run --example export_maze > maze.json
 //   cargo run --example export_maze -- --width 20 --height 20 --seed 12345 > maze.json
@@ -192,33 +206,49 @@ fn main() {
         _ => unreachable!(),
     };
 
-    // Calculate shortest path from start to exit using Dijkstra's algorithm
-    // We do this before grid export so we can mark path cells
+    // Calculate shortest paths from start to exit using both algorithms
+    // This allows visualization of the differences between Dijkstra and A*
     let path_finder = PathFinder::new(&graph);
     let start_node = graph.start_node().id();
     let exit_node = graph.exit_node().id();
 
-    // Get grid coordinates of all cells in the path
-    let grid_path_cells = if let Some(path) = path_finder.dijkstra(start_node, exit_node) {
+    // Get grid coordinates for Dijkstra path
+    let dijkstra_grid_cells = if let Some(path) = path_finder.dijkstra(start_node, exit_node) {
         // Expand graph-based path to include all grid cells (corridors included)
         path_finder.expand_path_to_grid(&path, &grid)
     } else {
         Vec::new()
     };
 
-    // Convert grid to exportable format, marking path cells
+    // Get grid coordinates for A* path
+    let astar_grid_cells = if let Some(path) = path_finder.a_star(start_node, exit_node) {
+        // Expand graph-based path to include all grid cells (corridors included)
+        path_finder.expand_path_to_grid(&path, &grid)
+    } else {
+        Vec::new()
+    };
+
+    // Convert grid to exportable format, marking path cells for both algorithms
     let mut cells = Vec::new();
     for y in 0..grid.height() {
         let mut row = Vec::new();
         for x in 0..grid.width() {
-            // Check if this cell is in the path
-            let is_path_cell = grid_path_cells.iter().any(|(px, py)| *px == x && *py == y);
+            // Check if this cell is in Dijkstra path
+            let in_dijkstra = dijkstra_grid_cells.iter().any(|(px, py)| *px == x && *py == y);
+            // Check if this cell is in A* path
+            let in_astar = astar_grid_cells.iter().any(|(px, py)| *px == x && *py == y);
 
-            let cell_type = if is_path_cell {
-                // Mark path cells (including corridors between graph nodes)
-                "path"
+            let cell_type = if in_dijkstra && in_astar {
+                // Cell is in both paths (optimal path shared by both algorithms)
+                "path:dijkstra:a_star"
+            } else if in_dijkstra {
+                // Cell only in Dijkstra path (extra exploration)
+                "path:dijkstra"
+            } else if in_astar {
+                // Cell only in A* path (shouldn't happen if both find optimal, but included for completeness)
+                "path:a_star"
             } else {
-                // Normal cells
+                // Normal cells (not in any path)
                 match grid.get_cell(x, y) {
                     Some(zombie_scape::CellType::Wall) => "wall",
                     Some(zombie_scape::CellType::Walkable) => "walkable",

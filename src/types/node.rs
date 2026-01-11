@@ -45,7 +45,34 @@ pub enum NodeType {
     Exit,
     /// Path with only one connection
     DeadEnd,
+    /// Starting position for fugitive agent
     Start,
+}
+
+impl From<NodeType> for String {
+    /// Convert NodeType to its string representation
+    ///
+    /// Used for serialization and visualization purposes (e.g., JSON export).
+    /// Implementing `From<NodeType>` automatically provides `Into<String>` as well.
+    ///
+    /// # Returns
+    /// A String containing the lowercase name of the node type:
+    /// - `Intersection` → "intersection"
+    /// - `Corridor` → "corridor"
+    /// - `Exit` → "exit"
+    /// - `DeadEnd` → "deadend"
+    /// - `Start` → "start"
+    fn from(val: NodeType) -> Self {
+        let node_str = match val {
+            NodeType::Intersection => "intersection",
+            NodeType::Corridor => "corridor",
+            NodeType::Exit => "exit",
+            NodeType::DeadEnd => "deadend",
+            NodeType::Start => "start",
+        };
+
+        node_str.to_string()
+    }
 }
 
 /// A node in the maze graph

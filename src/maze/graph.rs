@@ -3,10 +3,10 @@
 // Uses adjacency list representation for efficient neighbor queries
 // Nodes store data, edges store connections - no circular references
 
-use std::collections::HashMap;
-use crate::types::{Node, NodeId, NodeType, Edge};
 use crate::Vector2D;
+use crate::types::{Edge, Node, NodeId, NodeType};
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 
 /// Weighted graph structure using adjacency list representation
 ///
@@ -64,8 +64,16 @@ impl WeightedGraph {
     /// # Panics
     /// Panics if either node ID doesn't exist in the graph
     pub fn add_edge(&mut self, from: NodeId, to: NodeId, weight: f32) {
-        assert!(self.nodes.contains_key(&from), "Source node {:?} not found", from);
-        assert!(self.nodes.contains_key(&to), "Target node {:?} not found", to);
+        assert!(
+            self.nodes.contains_key(&from),
+            "Source node {:?} not found",
+            from
+        );
+        assert!(
+            self.nodes.contains_key(&to),
+            "Target node {:?} not found",
+            to
+        );
 
         let edge = Edge::new(to, weight);
         self.edges.get_mut(&from).unwrap().push(edge);
@@ -185,6 +193,42 @@ impl WeightedGraph {
             .map(|edges| edges.iter().any(|e| e.to == to))
             .unwrap_or(false)
     }
+
+    /// Get a reference to the start node in the graph
+    ///
+    /// Finds and returns the node marked as the starting position for the fugitive agent.
+    ///
+    /// # Returns
+    /// Reference to the start node
+    ///
+    /// # Panics
+    /// Panics if the graph doesn't contain a start node (which should never happen
+    /// with properly generated mazes)
+    pub fn start_node(&self) -> &Node {
+        self
+            .nodes()
+            .values()
+            .find(|n| n.node_type() == NodeType::Start)
+            .expect("The graph must always have a start node")
+    }
+
+    /// Get a reference to the exit node in the graph
+    ///
+    /// Finds and returns the node marked as the exit/goal position.
+    ///
+    /// # Returns
+    /// Reference to the exit node
+    ///
+    /// # Panics
+    /// Panics if the graph doesn't contain an exit node (which should never happen
+    /// with properly generated mazes)
+    pub fn exit_node(&self) -> &Node {
+        self
+            .nodes()
+            .values()
+            .find(|n| n.node_type() == NodeType::Exit)
+            .expect("The graph must always have an exit node")
+    }
 }
 
 impl Default for WeightedGraph {
@@ -279,7 +323,9 @@ mod tests {
         let id1 = graph.add_node(Vector2D::from_coords(0.0, 0.0), NodeType::Intersection);
         let _id2 = graph.add_node(Vector2D::from_coords(10.0, 0.0), NodeType::Corridor);
 
-        let (nearest_id, distance) = graph.node_at_position(Vector2D::from_coords(1.0, 0.0)).unwrap();
+        let (nearest_id, distance) = graph
+            .node_at_position(Vector2D::from_coords(1.0, 0.0))
+            .unwrap();
 
         assert_eq!(nearest_id, id1);
         assert_eq!(distance, 1.0);

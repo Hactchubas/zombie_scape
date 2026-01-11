@@ -1,4 +1,4 @@
-use crate::{Grid2D, WeightedGraph};
+use crate::{pathfinding::Path, Grid2D, Node, WeightedGraph};
 use std::collections::HashMap;
 use crate::types::NodeId;
 
@@ -285,4 +285,10 @@ pub trait MazeGenerator {
 
         graph
     }
+}
+
+
+
+pub trait PathFinder {
+    fn find_path(&self, graph: &WeightedGraph, start: Node, goal: Node) -> Option<Path>;
 }

@@ -2,6 +2,7 @@
 pub mod traits;
 pub mod types;
 pub mod maze;
+pub mod pathfinding;
 
 // Re-export commonly used types
 pub use types::{Vector2D, Node, NodeId, NodeType, Edge};

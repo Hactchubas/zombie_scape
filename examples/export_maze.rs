@@ -5,8 +5,11 @@
 //   cargo run --example export_maze -- --width 20 --height 20 --seed 12345 > maze.json
 //   cargo run --example export_maze -- --type braided --loop-probability 0.3 > maze.json
 
+
 use serde::{Deserialize, Serialize};
-use zombie_scape::{MazeGenerator, NodeType, RecursiveBacktracker, maze::BraidedMazeGenerator};
+use zombie_scape::{
+    MazeGenerator, Node, RecursiveBacktracker, maze::BraidedMazeGenerator, pathfinding::PathFinder,
+};
 
 #[derive(Serialize, Deserialize)]
 struct MazeExport {
@@ -23,8 +26,6 @@ struct MazeMetadata {
     seed: Option<u64>,
     node_count: usize,
     edge_count: usize,
-    start_cell: NodeData,
-    exit_cell: NodeData,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -47,6 +48,29 @@ struct NodeData {
     x: f32,
     y: f32,
     node_type: String,
+}
+
+impl From<&Node> for NodeData {
+    /// Convert a graph Node to exportable NodeData format
+    ///
+    /// Extracts node properties and converts them to a serializable format
+    /// suitable for JSON export and visualization.
+    fn from(node: &Node) -> Self {
+        let id = node.id().as_usize();
+
+        let pos_vec = node.position();
+        let x = pos_vec.x;
+        let y = pos_vec.y;
+
+        let node_type: String = node.node_type().into();
+
+        NodeData {
+            id,
+            x,
+            y,
+            node_type,
+        }
+    }
 }
 
 #[derive(Serialize, Deserialize)]
@@ -111,7 +135,7 @@ fn main() {
             "--loop-probability" | "-l" => {
                 if i + 1 < args.len() {
                     loop_probability = args[i + 1].parse().expect("Invalid loop probability");
-                    if loop_probability < 0.0 || loop_probability > 1.0 {
+                    if !(0.0..=1.0).contains(&loop_probability) {
                         eprintln!("Loop probability must be between 0.0 and 1.0");
                         std::process::exit(1);
                     }
@@ -196,23 +220,7 @@ fn main() {
     };
 
     // Convert graph to exportable format
-    let mut nodes = Vec::new();
-    for (node_id, node) in graph.nodes() {
-        let node_type_str = match node.node_type() {
-            NodeType::Intersection => "intersection",
-            NodeType::Corridor => "corridor",
-            NodeType::Exit => "exit",
-            NodeType::DeadEnd => "deadend",
-            NodeType::Start => "start",
-        };
-
-        nodes.push(NodeData {
-            id: node_id.as_usize(),
-            x: node.position().x(),
-            y: node.position().y(),
-            node_type: node_type_str.to_string(),
-        });
-    }
+    let mut nodes: Vec<NodeData> = graph.nodes().values().map(|node| node.into()).collect();
 
     let mut edges = Vec::new();
     for (from_id, edge_list) in graph.edges() {
@@ -223,6 +231,23 @@ fn main() {
                 weight: edge.weight,
             });
         }
+    }
+
+    // Calculate shortest path from start to exit using Dijkstra's algorithm
+    // This demonstrates the pathfinding functionality and marks path nodes
+    // for visualization in the viewer
+    let path_finder = PathFinder::new(&graph);
+    let start_node = graph.start_node().id();
+    let exit_node = graph.exit_node().id();
+
+    if let Some(path) = path_finder.dijkstra(start_node, exit_node) {
+        // Mark all nodes along the computed path (except start and exit)
+        // so they can be visualized differently in the viewer
+        nodes.iter_mut().for_each(|grid_node| {
+            if grid_node.node_type != "start" && grid_node.node_type != "exit" && path.nodes.iter().any(|path_node| path_node.as_usize() == grid_node.id) {
+                grid_node.node_type = "path".to_string();
+            }
+        });
     }
 
     let graph_data = GraphData { nodes, edges };
@@ -236,8 +261,6 @@ fn main() {
             seed,
             node_count: graph.node_count(),
             edge_count: graph.edge_count(),
-            start_cell: graph_data.nodes[0].clone(),
-            exit_cell: graph_data.nodes.last().expect("Should have a exit node").clone(),
         },
         grid: grid_data,
         graph: graph_data,

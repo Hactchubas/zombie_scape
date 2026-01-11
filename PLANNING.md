@@ -60,8 +60,7 @@ src/
 **Dependencies to add to Cargo.toml:**
 ```toml
 rand = "0.8"                    # For maze generation
-indexmap = "2.5"                # For ordered hashmaps
-serde = { version = "1.0", features = ["derive"] }
+serde = { version = "1.0", features = ["derive"] } # For serialization
 serde_json = "1.0"              # For state serialization
 ```
 

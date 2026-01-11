@@ -3,11 +3,17 @@ pub mod traits;
 pub mod types;
 pub mod maze;
 pub mod pathfinding;
+pub mod sterring; // TODO: Rename to 'steering' when directory is renamed
 
 // Re-export commonly used types
 pub use types::{Vector2D, Node, NodeId, NodeType, Edge};
 pub use traits::{MazeGenerator, Vector};
 pub use maze::{WeightedGraph, Grid2D, CellType, RecursiveBacktracker};
+
+// Re-export steering behaviors
+pub use sterring::{
+    SteeringBehavior, Seek, Flee, Evade, Pursuit, Wander,
+};
 
 #[cfg(test)]
 mod tests {

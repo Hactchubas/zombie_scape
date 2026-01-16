@@ -433,13 +433,8 @@ impl<'a> PathFinder<'a> {
                 .expect("End node should exist in graph");
 
             // Convert world positions to grid coordinates
-            let start_grid = grid
-                .world_to_grid(start_node.position())
-                .expect("Start node position should be within grid bounds");
-            let end_grid = grid
-                .world_to_grid(end_node.position())
-                .expect("End node position should be within grid bounds");
-
+            let start_grid = grid.world_to_grid(start_node.position()).expect("Start node position should be within grid bounds");
+            let end_grid = grid.world_to_grid(end_node.position()).expect("End node position should be within grid bounds");
             // Trace line between these grid cells
             let segment = trace_line(start_grid, end_grid);
 
@@ -674,7 +669,10 @@ mod tests {
         let pathfinder = PathFinder::new(&graph);
         let result = pathfinder.dijkstra(a, b);
 
-        assert!(result.is_none(), "Should return None for disconnected nodes");
+        assert!(
+            result.is_none(),
+            "Should return None for disconnected nodes"
+        );
     }
 
     #[test]
@@ -685,7 +683,10 @@ mod tests {
         let invalid_id = NodeId::new(999);
         let result = pathfinder.dijkstra(invalid_id, c);
 
-        assert!(result.is_none(), "Should return None for invalid start node");
+        assert!(
+            result.is_none(),
+            "Should return None for invalid start node"
+        );
     }
 
     #[test]
@@ -734,9 +735,18 @@ mod tests {
     fn test_state_ordering_for_min_heap() {
         use std::collections::BinaryHeap;
 
-        let state1 = State { cost: 10.0, position: NodeId::new(0) };
-        let state2 = State { cost: 5.0, position: NodeId::new(1) };
-        let state3 = State { cost: 15.0, position: NodeId::new(2) };
+        let state1 = State {
+            cost: 10.0,
+            position: NodeId::new(0),
+        };
+        let state2 = State {
+            cost: 5.0,
+            position: NodeId::new(1),
+        };
+        let state3 = State {
+            cost: 15.0,
+            position: NodeId::new(2),
+        };
 
         let mut heap = BinaryHeap::new();
         heap.push(state1);
@@ -756,10 +766,22 @@ mod tests {
 
     #[test]
     fn test_state_equality() {
-        let state1 = State { cost: 10.0, position: NodeId::new(5) };
-        let state2 = State { cost: 10.0, position: NodeId::new(5) };
-        let state3 = State { cost: 10.0, position: NodeId::new(6) };
-        let state4 = State { cost: 11.0, position: NodeId::new(5) };
+        let state1 = State {
+            cost: 10.0,
+            position: NodeId::new(5),
+        };
+        let state2 = State {
+            cost: 10.0,
+            position: NodeId::new(5),
+        };
+        let state3 = State {
+            cost: 10.0,
+            position: NodeId::new(6),
+        };
+        let state4 = State {
+            cost: 11.0,
+            position: NodeId::new(5),
+        };
 
         assert_eq!(state1, state2);
         assert_ne!(state1, state3);
@@ -1000,7 +1022,10 @@ mod tests {
         let pathfinder = PathFinder::new(&graph);
         let result = pathfinder.a_star(a, b);
 
-        assert!(result.is_none(), "Should return None for disconnected nodes");
+        assert!(
+            result.is_none(),
+            "Should return None for disconnected nodes"
+        );
     }
 
     #[test]

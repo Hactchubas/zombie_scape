@@ -194,6 +194,18 @@ impl WeightedGraph {
             .unwrap_or(false)
     }
 
+    pub fn remove_node(&mut self, id: &NodeId) -> Option<Node> {
+        let node = self.nodes.remove(id);
+        self.edges.remove(id);
+
+        // Remove incoming edges
+        for edges in self.edges.values_mut() {
+            edges.retain(|e| e.to != *id);
+        }
+
+        node
+    }
+
     /// Get a reference to the start node in the graph
     ///
     /// Finds and returns the node marked as the starting position for the fugitive agent.
@@ -205,8 +217,7 @@ impl WeightedGraph {
     /// Panics if the graph doesn't contain a start node (which should never happen
     /// with properly generated mazes)
     pub fn start_node(&self) -> &Node {
-        self
-            .nodes()
+        self.nodes()
             .values()
             .find(|n| n.node_type() == NodeType::Start)
             .expect("The graph must always have a start node")
@@ -223,8 +234,7 @@ impl WeightedGraph {
     /// Panics if the graph doesn't contain an exit node (which should never happen
     /// with properly generated mazes)
     pub fn exit_node(&self) -> &Node {
-        self
-            .nodes()
+        self.nodes()
             .values()
             .find(|n| n.node_type() == NodeType::Exit)
             .expect("The graph must always have an exit node")

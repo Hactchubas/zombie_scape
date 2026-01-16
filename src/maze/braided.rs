@@ -209,12 +209,6 @@ impl BraidedMazeGenerator {
                 let neighbor_count = neighbors.len();
                 let is_start = (x, y) == start_pos;
                 let is_exit = (x, y) == exit_pos;
-                let is_turn = neighbor_count == 2 && self.is_turn(x, y, &neighbors);
-                let is_node = neighbor_count != 2 || is_start || is_exit || is_turn;
-
-                if !is_node {
-                    continue; // Skip straight corridor cells
-                }
 
                 // Determine node type
                 let node_type = match (is_start, is_exit, neighbor_count) {

@@ -3,7 +3,9 @@ pub mod traits;
 pub mod types;
 pub mod maze;
 pub mod pathfinding;
-pub mod sterring; // TODO: Rename to 'steering' when directory is renamed
+pub mod steering;
+pub mod game_state;
+pub mod agents;
 
 // Re-export commonly used types
 pub use types::{Vector2D, Node, NodeId, NodeType, Edge};
@@ -11,9 +13,13 @@ pub use traits::{MazeGenerator, Vector};
 pub use maze::{WeightedGraph, Grid2D, CellType, RecursiveBacktracker};
 
 // Re-export steering behaviors
-pub use sterring::{
+pub use steering::{
     SteeringBehavior, Seek, Flee, Evade, Pursuit, Wander,
 };
+
+// Re-export game state and agents
+pub use game_state::{GameState, GameStatus, GameConfig};
+pub use agents::{FugitiveAgent, ZombieAgent, FugitiveSnapshot, ZombieSnapshot};
 
 #[cfg(test)]
 mod tests {

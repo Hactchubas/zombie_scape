@@ -170,11 +170,14 @@ impl FugitiveAgent {
         };
 
         let to_target = to_zombie.normalized();
-        let angle = facing.angle_between(&to_target, 1); // Use dot product method
+        // angle_between returns angle in degrees (0 to 180)
+        let angle_between_degrees = facing.angle_between(&to_target, 1);
 
-        // Convert vision_angle from radians to degrees for comparison
-        let vision_angle_degrees = self.vision_angle.to_degrees();
-        if angle.abs() > vision_angle_degrees {
+        // vision_angle is half-angle in radians, convert to degrees
+        let vision_half_angle_degrees = self.vision_angle.to_degrees();
+
+        // Check if target is within the vision cone
+        if angle_between_degrees > vision_half_angle_degrees {
             return false;
         }
 

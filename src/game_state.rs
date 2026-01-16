@@ -30,17 +30,17 @@ fn default_cell_size() -> f32 {
 }
 
 fn default_zombie_vision_range() -> f32 {
-    4.0 // Can see 4 units ahead
+    4.0 // Can see 8 units ahead
 }
 fn default_fugitive_vision_range() -> f32 {
-    5.0 // Can see 5 units ahead
+    5.0 // Can see 10 units ahead (fugitive has better vision)
 }
 
 fn default_zombie_vision_angle() -> f32 {
-    std::f32::consts::PI / 6.0 // 30 degrees (π/6 radians)
+    std::f32::consts::PI / 3.0 // 60 degrees half-angle (π/3 radians) = 120 degree cone
 }
 fn default_fugitive_vision_angle() -> f32 {
-    std::f32::consts::PI / 4.0 // 45 degrees (π/4 radians)
+    std::f32::consts::PI / 2.0 // 90 degrees half-angle (π/2 radians) = 180 degree cone
 }
 
 impl Default for GameConfig {

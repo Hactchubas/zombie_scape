@@ -1,7 +1,7 @@
 use crate::ic::{State, StateMachine};
 use crate::pathfinding::PathFinder;
 use crate::traits::Vector;
-use crate::{Grid2D, NodeId, Seek, SteeringBehavior, Vector2D, WeightedGraph};
+use crate::{Grid2D, NodeId, Pursuit, Seek, SteeringBehavior, Vector2D, WeightedGraph};
 use rand::Rng;
 use serde::{Deserialize, Serialize};
 
@@ -36,6 +36,8 @@ pub struct ZombieContext {
     pub last_position: Vector2D,
     /// Last known position of fugitive (for pursuit)
     pub last_seen_fugitive_position: Option<Vector2D>,
+    /// Frames since lost sight of fugitive (for persistence)
+    pub frames_since_lost_sight: u32,
 }
 
 /// Wander state: zombie explores randomly
@@ -131,6 +133,7 @@ pub struct ZombieAgent {
     context: ZombieContext,
     fsm: StateMachine<ZombieContext>,
     seek_behavior: Seek,
+    pursuit_behavior: Pursuit,
 }
 
 impl ZombieAgent {
@@ -161,6 +164,7 @@ impl ZombieAgent {
             stuck_counter: 0,
             last_position: position,
             last_seen_fugitive_position: None,
+            frames_since_lost_sight: 0,
         };
 
         let fsm = StateMachine::new(Box::new(WanderState));
@@ -169,6 +173,7 @@ impl ZombieAgent {
             context,
             fsm,
             seek_behavior: Seek::new(),
+            pursuit_behavior: Pursuit::with_look_ahead(1.5), // Predict 1.5 time steps ahead
         }
     }
 
@@ -185,7 +190,7 @@ impl ZombieAgent {
         grid: &Grid2D,
         graph: &WeightedGraph,
         fugitive_pos: Vector2D,
-        _fugitive_vel: Vector2D,
+        fugitive_vel: Vector2D,
     ) {
         // Check if agent is stuck (not moving)
         let movement = (self.context.position - self.context.last_position).length();
@@ -206,6 +211,7 @@ impl ZombieAgent {
                 if fugitive_visible {
                     // Transition to Pursuit
                     self.context.last_seen_fugitive_position = Some(fugitive_pos);
+                    self.context.frames_since_lost_sight = 0;
                     self.context.current_path = None;
                     self.fsm
                         .transition_to(Box::new(PursuitState), &mut self.context);
@@ -213,22 +219,32 @@ impl ZombieAgent {
             }
             "pursuit" => {
                 if fugitive_visible {
-                    // Update last seen position
+                    // Update last seen position and reset lost sight counter
                     self.context.last_seen_fugitive_position = Some(fugitive_pos);
-                } else if let Some(last_pos) = self.context.last_seen_fugitive_position {
-                    // Lost sight - check if we reached last known position
-                    let distance_to_last = (self.context.position - last_pos).length();
-                    if distance_to_last < 1.0 {
-                        // Reached last known position, return to wander
+                    self.context.frames_since_lost_sight = 0;
+                } else {
+                    // Lost sight - increment counter
+                    self.context.frames_since_lost_sight += 1;
+
+                    // Only give up after being unable to find fugitive for a while
+                    // Check if we've been searching for too long (300 frames = ~5 seconds at 60 FPS)
+                    if self.context.frames_since_lost_sight > 300 {
+                        // Give up and return to wander
                         self.context.current_path = None;
+                        self.context.frames_since_lost_sight = 0;
                         self.fsm
                             .transition_to(Box::new(WanderState), &mut self.context);
+                    } else if let Some(last_pos) = self.context.last_seen_fugitive_position {
+                        // Check if we reached last known position
+                        let distance_to_last = (self.context.position - last_pos).length();
+                        if distance_to_last < 2.0 && self.context.frames_since_lost_sight > 60 {
+                            // At last position and fugitive not there after 1 second - give up sooner
+                            self.context.current_path = None;
+                            self.context.frames_since_lost_sight = 0;
+                            self.fsm
+                                .transition_to(Box::new(WanderState), &mut self.context);
+                        }
                     }
-                } else {
-                    // No last known position, return to wander
-                    self.context.current_path = None;
-                    self.fsm
-                        .transition_to(Box::new(WanderState), &mut self.context);
                 }
             }
             _ => {}
@@ -239,8 +255,10 @@ impl ZombieAgent {
             "wander" => self.execute_wander(graph),
             "pursuit" => {
                 if fugitive_visible {
-                    self.execute_pursuit_visible(fugitive_pos, graph)
+                    // Use Pursuit steering when fugitive is visible
+                    self.execute_pursuit_visible(fugitive_pos, fugitive_vel)
                 } else if let Some(last_pos) = self.context.last_seen_fugitive_position {
+                    // Use pathfinding to last known position
                     self.execute_pursuit_last_known(last_pos, graph)
                 } else {
                     Vector2D::from_coords(0.0, 0.0)
@@ -293,8 +311,23 @@ impl ZombieAgent {
     }
 
     /// Execute pursuit when fugitive is visible
-    fn execute_pursuit_visible(&mut self, fugitive_pos: Vector2D, graph: &WeightedGraph) -> Vector2D {
-        self.navigate_to_position(fugitive_pos, graph)
+    fn execute_pursuit_visible(&mut self, fugitive_pos: Vector2D, fugitive_vel: Vector2D) -> Vector2D {
+        // Use Pursuit steering behavior to intercept fugitive
+        // This predicts where the fugitive will be and steers toward that position
+        let predicted_pos = self.pursuit_behavior.predict_position(
+            self.context.position,
+            fugitive_pos,
+            fugitive_vel,
+        );
+
+        // Use stronger force for direct pursuit
+        self.pursuit_behavior.calculate(
+            self.context.position,
+            self.context.velocity,
+            self.context.max_speed,
+            self.context.max_force * 1.5, // Extra force for pursuit
+            predicted_pos,
+        )
     }
 
     /// Execute pursuit to last known position
@@ -311,17 +344,25 @@ impl ZombieAgent {
             return false;
         }
 
-        // 2. Angle check
+        // 2. Angle check (within cone)
+        // Zombie faces in the direction of movement
         let facing = if self.context.velocity.length() > 0.01 {
             self.context.velocity.normalized()
         } else {
+            // If stationary, use last known direction or default
             Vector2D::from_coords(1.0, 0.0)
         };
 
         let to_target = to_fugitive.normalized();
-        let angle = facing.angle_between(&to_target, 1);
-        let vision_angle_degrees = self.context.vision_angle.to_degrees();
-        if angle.abs() > vision_angle_degrees {
+        // angle_between returns angle in degrees (0 to 180)
+        let angle_between_degrees = facing.angle_between(&to_target, 1);
+
+        // vision_angle is half-angle in radians, convert to degrees
+        // Total cone is 2 * vision_angle
+        let vision_half_angle_degrees = self.context.vision_angle.to_degrees();
+
+        // Check if target is within the vision cone
+        if angle_between_degrees > vision_half_angle_degrees {
             return false;
         }
 

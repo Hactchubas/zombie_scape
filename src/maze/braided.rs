@@ -247,24 +247,6 @@ impl BraidedMazeGenerator {
         graph
     }
 
-    /// Check if a cell with 2 neighbors is a straight corridor or a turn
-    fn is_turn(&self, x: usize, y: usize, neighbors: &[(usize, usize)]) -> bool {
-        if neighbors.len() != 2 {
-            return false;
-        }
-
-        let (nx1, ny1) = neighbors[0];
-        let (nx2, ny2) = neighbors[1];
-
-        // Check if neighbors are opposite (straight corridor)
-        let dx1 = nx1 as i32 - x as i32;
-        let dy1 = ny1 as i32 - y as i32;
-        let dx2 = nx2 as i32 - x as i32;
-        let dy2 = ny2 as i32 - y as i32;
-
-        // If opposite directions, it's a straight corridor (not a turn)
-        !(dx1 == -dx2 && dy1 == -dy2)
-    }
 
     /// Trace a corridor from start position until hitting a node
     fn trace_corridor(

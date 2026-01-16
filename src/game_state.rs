@@ -20,9 +20,9 @@ pub struct GameConfig {
     #[serde(default = "default_zombie_vision_angle")]
     pub zombie_vision_angle: f32,
     #[serde(default = "default_fugitive_vision_range")]
-    fugitive_vision_range: f32,
+    pub fugitive_vision_range: f32,
     #[serde(default = "default_fugitive_vision_angle")]
-    fugitive_vision_angle: f32,
+    pub fugitive_vision_angle: f32,
 }
 
 fn default_cell_size() -> f32 {
@@ -72,7 +72,7 @@ pub enum GameStatus {
 }
 
 /// Main game state containing maze, agents, and game status
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 pub struct GameState {
     pub grid: Grid2D,
     pub graph: WeightedGraph,

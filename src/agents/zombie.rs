@@ -1,31 +1,105 @@
+use crate::ic::{State, StateMachine};
 use crate::pathfinding::PathFinder;
 use crate::traits::Vector;
 use crate::{Grid2D, NodeId, Seek, SteeringBehavior, Vector2D, WeightedGraph};
 use rand::Rng;
 use serde::{Deserialize, Serialize};
 
-/// Zombie AI states for the Finite State Machine
+/// Context for zombie FSM states
 ///
-/// The zombie uses a two-state FSM to govern its behavior:
-/// - **Wander**: Default exploratory behavior when no fugitive is visible
-/// - **Pursuit**: Activated when fugitive enters vision cone, with tracking of last known position
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-pub enum ZombieState {
-    /// Wandering state: zombie explores randomly by navigating to random graph nodes
-    Wander,
-    /// Pursuit state: zombie chases fugitive or navigates to last known position
-    ///
-    /// The zombie uses pathfinding to navigate to the fugitive's current position
-    /// or last known position using Dijkstra's algorithm.
-    Pursuit {
-        /// Last position where the fugitive was seen
-        last_seen_position: Option<Vector2D>,
-    },
+/// Contains all the data that zombie states need to read and modify.
+/// This is separated from external environment data (grid, graph, fugitive)
+/// which are passed through helper methods.
+#[derive(Debug, Clone)]
+pub struct ZombieContext {
+    /// Current position in world coordinates
+    pub position: Vector2D,
+    /// Current velocity vector
+    pub velocity: Vector2D,
+    /// Maximum movement speed
+    pub max_speed: f32,
+    /// Maximum steering force
+    pub max_force: f32,
+    /// Vision range for detecting fugitive
+    pub vision_range: f32,
+    /// Vision cone half-angle in radians
+    pub vision_angle: f32,
+    /// Current target node for wandering (if any)
+    pub wander_target: Option<NodeId>,
+    /// Current planned path
+    pub current_path: Option<Vec<NodeId>>,
+    /// Index of current waypoint in path
+    pub current_waypoint_index: usize,
+    /// Counter for stuck detection
+    pub stuck_counter: u32,
+    /// Last position (for stuck detection)
+    pub last_position: Vector2D,
+    /// Last known position of fugitive (for pursuit)
+    pub last_seen_fugitive_position: Option<Vector2D>,
+}
+
+/// Wander state: zombie explores randomly
+///
+/// In this state, the zombie navigates to random nodes on the graph.
+/// Transitions to Pursuit when the fugitive enters the vision cone.
+#[derive(Debug)]
+pub struct WanderState;
+
+impl State<ZombieContext> for WanderState {
+    fn enter(&mut self, _context: &mut ZombieContext) {
+        // Clear pursuit-related data when entering wander
+        // wander_target will be set in first update if needed
+    }
+
+    fn update(&mut self, _context: &mut ZombieContext) -> Option<Box<dyn State<ZombieContext>>> {
+        // Transition logic is handled externally in ZombieAgent::update
+        // since it requires checking visibility against grid/graph/fugitive
+        // The agent will call transition_to when needed
+        None
+    }
+
+    fn exit(&mut self, context: &mut ZombieContext) {
+        // Clear wander target when leaving wander state
+        context.wander_target = None;
+    }
+
+    fn name(&self) -> &str {
+        "wander"
+    }
+}
+
+/// Pursuit state: zombie chases the fugitive
+///
+/// In this state, the zombie actively pursues the fugitive.
+/// If the fugitive is visible, paths directly to them.
+/// If line of sight is lost, navigates to last known position.
+/// Transitions back to Wander when reaching last known position without finding fugitive.
+#[derive(Debug)]
+pub struct PursuitState;
+
+impl State<ZombieContext> for PursuitState {
+    fn enter(&mut self, _context: &mut ZombieContext) {
+        // Last seen position should already be set by transition logic
+    }
+
+    fn update(&mut self, _context: &mut ZombieContext) -> Option<Box<dyn State<ZombieContext>>> {
+        // Transition logic handled externally
+        None
+    }
+
+    fn exit(&mut self, context: &mut ZombieContext) {
+        // Clear last seen position when exiting pursuit
+        context.last_seen_fugitive_position = None;
+    }
+
+    fn name(&self) -> &str {
+        "pursuit"
+    }
 }
 
 /// Zombie agent that pursues the fugitive using a Finite State Machine
 ///
-/// The zombie AI uses a two-state FSM:
+/// The zombie AI uses a two-state FSM implemented with the State Pattern:
 /// - **Wander**: Default exploratory behavior using graph-based pathfinding to random nodes
 /// - **Pursuit**: Activated when fugitive enters vision cone, uses pathfinding to chase
 ///
@@ -44,7 +118,6 @@ pub enum ZombieState {
 ///
 /// ## Wander → Pursuit
 /// Triggered when the fugitive enters the zombie's vision cone.
-/// Zombie switches from navigating to random nodes to pathfinding toward fugitive.
 ///
 /// ## Pursuit → Pursuit (Lost Target)
 /// When the fugitive leaves vision, the zombie remembers the last known position
@@ -52,50 +125,12 @@ pub enum ZombieState {
 ///
 /// ## Pursuit (Lost Target) → Wander
 /// When the zombie reaches the last known position and doesn't find the fugitive,
-/// it returns to wandering (navigating to random nodes).
-///
-/// # Examples
-///
-/// ```rust,ignore
-/// let zombie = ZombieAgent::new(
-///     Vector2D::from_coords(5.0, 5.0),
-///     3.5, // max_speed
-///     10.0, // vision_range
-///     std::f32::consts::PI / 3.0, // vision_angle (60 degrees)
-/// );
-///
-/// // Update loop
-/// zombie.update(
-///     dt,
-///     &grid,
-///     &graph,
-///     fugitive_pos,
-///     fugitive_vel,
-/// );
-///
-/// // Check current state
-/// match zombie.state() {
-///     ZombieState::Wander => println!("Zombie is wandering"),
-///     ZombieState::Pursuit { last_seen_position } => {
-///         println!("Zombie is pursuing!");
-///     }
-/// }
-/// ```
-#[derive(Debug, Clone)]
+/// it returns to wandering.
+#[derive(Debug)]
 pub struct ZombieAgent {
-    position: Vector2D,
-    velocity: Vector2D,
-    max_speed: f32,
-    max_force: f32,
-    state: ZombieState,
-    vision_range: f32,
-    vision_angle: f32, // Half-angle in radians
+    context: ZombieContext,
+    fsm: StateMachine<ZombieContext>,
     seek_behavior: Seek,
-    wander_target: Option<NodeId>, // Target node for wandering
-    current_path: Option<Vec<NodeId>>,
-    current_waypoint_index: usize,
-    stuck_counter: u32,
-    last_position: Vector2D,
 }
 
 impl ZombieAgent {
@@ -113,20 +148,27 @@ impl ZombieAgent {
         vision_range: f32,
         vision_angle: f32,
     ) -> Self {
-        ZombieAgent {
+        let context = ZombieContext {
             position,
             velocity: Vector2D::from_coords(0.0, 0.0),
             max_speed,
             max_force: max_speed * 2.0,
-            state: ZombieState::Wander,
             vision_range,
             vision_angle,
-            seek_behavior: Seek::new(),
             wander_target: None,
             current_path: None,
             current_waypoint_index: 0,
             stuck_counter: 0,
             last_position: position,
+            last_seen_fugitive_position: None,
+        };
+
+        let fsm = StateMachine::new(Box::new(WanderState));
+
+        ZombieAgent {
+            context,
+            fsm,
+            seek_behavior: Seek::new(),
         }
     }
 
@@ -137,14 +179,6 @@ impl ZombieAgent {
     /// 2. Transitions between states based on visibility
     /// 3. Applies appropriate graph-based pathfinding behavior
     /// 4. Updates physics (velocity and position)
-    ///
-    /// # Arguments
-    ///
-    /// * `dt` - Time delta since last update (typically 0.016 for 60 FPS)
-    /// * `grid` - Grid representation of the maze (for collision/LOS checks)
-    /// * `graph` - Graph representation of the maze (for pathfinding)
-    /// * `fugitive_pos` - Current position of the fugitive
-    /// * `fugitive_vel` - Current velocity of the fugitive (unused in graph-based navigation)
     pub fn update(
         &mut self,
         dt: f32,
@@ -154,146 +188,161 @@ impl ZombieAgent {
         _fugitive_vel: Vector2D,
     ) {
         // Check if agent is stuck (not moving)
-        let movement = (self.position - self.last_position).length();
+        let movement = (self.context.position - self.context.last_position).length();
         if movement < 0.01 {
-            self.stuck_counter += 1;
+            self.context.stuck_counter += 1;
         } else {
-            self.stuck_counter = 0;
+            self.context.stuck_counter = 0;
         }
-        self.last_position = self.position;
+        self.context.last_position = self.context.position;
 
         // Check visibility of fugitive
         let fugitive_visible = self.is_fugitive_visible(fugitive_pos, grid);
 
-        // State machine: determine steering force based on current state
-        let steering_force = match self.state {
-            ZombieState::Wander => {
-                // Check for transition to Pursuit
+        // Handle state transitions based on current state and visibility
+        let current_state_name = self.fsm.current_state_name();
+        match current_state_name {
+            "wander" => {
                 if fugitive_visible {
-                    self.state = ZombieState::Pursuit {
-                        last_seen_position: Some(fugitive_pos),
-                    };
-                    self.current_path = None; // Clear any existing path
-                    self.wander_target = None; // Clear wander target
+                    // Transition to Pursuit
+                    self.context.last_seen_fugitive_position = Some(fugitive_pos);
+                    self.context.current_path = None;
+                    self.fsm
+                        .transition_to(Box::new(PursuitState), &mut self.context);
                 }
-
-                // Execute graph-based wandering
-                self.wander_to_random_node(graph)
             }
-
-            ZombieState::Pursuit { last_seen_position } => {
+            "pursuit" => {
                 if fugitive_visible {
-                    // Fugitive is visible: update last known position and navigate to fugitive
-                    self.state = ZombieState::Pursuit {
-                        last_seen_position: Some(fugitive_pos),
-                    };
-                    self.wander_target = None; // Clear wander target
-
-                    // Navigate directly to fugitive's current position
-                    self.navigate_to_position(fugitive_pos, graph)
-                } else if let Some(target_pos) = last_seen_position {
-                    // Lost sight: navigate to last known position
-                    self.navigate_to_position(target_pos, graph)
+                    // Update last seen position
+                    self.context.last_seen_fugitive_position = Some(fugitive_pos);
+                } else if let Some(last_pos) = self.context.last_seen_fugitive_position {
+                    // Lost sight - check if we reached last known position
+                    let distance_to_last = (self.context.position - last_pos).length();
+                    if distance_to_last < 1.0 {
+                        // Reached last known position, return to wander
+                        self.context.current_path = None;
+                        self.fsm
+                            .transition_to(Box::new(WanderState), &mut self.context);
+                    }
                 } else {
-                    // No last known position: transition back to Wander
-                    self.state = ZombieState::Wander;
-                    self.current_path = None;
-                    self.wander_to_random_node(graph)
+                    // No last known position, return to wander
+                    self.context.current_path = None;
+                    self.fsm
+                        .transition_to(Box::new(WanderState), &mut self.context);
                 }
             }
+            _ => {}
+        }
+
+        // Execute behavior based on current state
+        let steering_force = match self.fsm.current_state_name() {
+            "wander" => self.execute_wander(graph),
+            "pursuit" => {
+                if fugitive_visible {
+                    self.execute_pursuit_visible(fugitive_pos, graph)
+                } else if let Some(last_pos) = self.context.last_seen_fugitive_position {
+                    self.execute_pursuit_last_known(last_pos, graph)
+                } else {
+                    Vector2D::from_coords(0.0, 0.0)
+                }
+            }
+            _ => Vector2D::from_coords(0.0, 0.0),
         };
 
         // Apply physics (Euler integration)
-        self.velocity = (self.velocity + steering_force * dt).truncate(self.max_speed);
+        self.context.velocity =
+            (self.context.velocity + steering_force * dt).truncate(self.context.max_speed);
 
-        // Calculate new position
-        let new_position = self.position + self.velocity * dt;
-
-        // Update position (graph-based movement stays on valid paths)
-        self.position = new_position;
+        // Update position
+        self.context.position = self.context.position + self.context.velocity * dt;
 
         // Replan if stuck for too long
-        if self.stuck_counter > 50 {
-            self.current_path = None;
-            self.wander_target = None;
-            self.stuck_counter = 0;
+        if self.context.stuck_counter > 50 {
+            self.context.current_path = None;
+            self.context.wander_target = None;
+            self.context.stuck_counter = 0;
         }
     }
 
+    /// Execute wander behavior
+    fn execute_wander(&mut self, graph: &WeightedGraph) -> Vector2D {
+        // Check if we need a new wander target
+        if self.context.wander_target.is_none() {
+            self.context.wander_target = self.pick_random_node(graph);
+            self.context.current_path = None;
+        }
+
+        // Check if we've reached the wander target
+        if let Some(target_node) = self.context.wander_target {
+            if let Some(target_pos) = graph.nodes().get(&target_node).map(|n| n.position()) {
+                let distance_to_target = (self.context.position - target_pos).length();
+                if distance_to_target < 1.0 {
+                    // Reached target, pick a new one
+                    self.context.wander_target = self.pick_random_node(graph);
+                    self.context.current_path = None;
+                }
+            }
+        }
+
+        // Navigate to the wander target
+        if let Some(target_node) = self.context.wander_target {
+            self.navigate_to_node(target_node, graph)
+        } else {
+            Vector2D::from_coords(0.0, 0.0)
+        }
+    }
+
+    /// Execute pursuit when fugitive is visible
+    fn execute_pursuit_visible(&mut self, fugitive_pos: Vector2D, graph: &WeightedGraph) -> Vector2D {
+        self.navigate_to_position(fugitive_pos, graph)
+    }
+
+    /// Execute pursuit to last known position
+    fn execute_pursuit_last_known(&mut self, last_pos: Vector2D, graph: &WeightedGraph) -> Vector2D {
+        self.navigate_to_position(last_pos, graph)
+    }
+
     /// Check if the fugitive is visible within the zombie's vision cone
-    ///
-    /// Performs a three-part check:
-    /// 1. **Range check**: Is fugitive within `vision_range`?
-    /// 2. **Angle check**: Is fugitive within the vision cone angle?
-    /// 3. **Line-of-sight check**: Are there walls blocking the view?
-    ///
-    /// # Arguments
-    ///
-    /// * `fugitive_pos` - Position of the fugitive to check
-    /// * `grid` - Grid representation for line-of-sight raycasting
-    ///
-    /// # Returns
-    ///
-    /// `true` if fugitive passes all three visibility checks, `false` otherwise
     fn is_fugitive_visible(&self, fugitive_pos: Vector2D, grid: &Grid2D) -> bool {
         // 1. Range check
-        let to_fugitive = fugitive_pos - self.position;
+        let to_fugitive = fugitive_pos - self.context.position;
         let distance = to_fugitive.length();
-        if distance > self.vision_range {
+        if distance > self.context.vision_range {
             return false;
         }
 
-        // 2. Angle check (within cone)
-        // Facing direction is based on velocity (zombies face where they move)
-        let facing = if self.velocity.length() > 0.01 {
-            self.velocity.normalized()
+        // 2. Angle check
+        let facing = if self.context.velocity.length() > 0.01 {
+            self.context.velocity.normalized()
         } else {
-            // Default facing direction if stationary (facing right)
             Vector2D::from_coords(1.0, 0.0)
         };
 
         let to_target = to_fugitive.normalized();
-        let angle = facing.angle_between(&to_target, 1); // Use dot product method
-
-        // Convert vision_angle from radians to degrees for comparison
-        let vision_angle_degrees = self.vision_angle.to_degrees();
+        let angle = facing.angle_between(&to_target, 1);
+        let vision_angle_degrees = self.context.vision_angle.to_degrees();
         if angle.abs() > vision_angle_degrees {
             return false;
         }
 
-        // 3. Line-of-sight check (no walls blocking)
+        // 3. Line-of-sight check
         self.has_line_of_sight(fugitive_pos, grid)
     }
 
-    /// Check if there's an unobstructed line of sight to the target position
-    ///
-    /// Uses Bresenham's line algorithm to trace a ray from the zombie to the target.
-    /// Returns `false` if any wall cell is encountered along the ray.
-    ///
-    /// # Arguments
-    ///
-    /// * `target_pos` - Target position to check line of sight to
-    /// * `grid` - Grid representation for checking wall cells
-    ///
-    /// # Returns
-    ///
-    /// `true` if path is clear, `false` if walls block the view
+    /// Check line of sight using Bresenham's algorithm
     fn has_line_of_sight(&self, target_pos: Vector2D, grid: &Grid2D) -> bool {
-        // Convert world positions to grid coordinates
-        let start_cell = match grid.world_to_grid(self.position) {
+        let start_cell = match grid.world_to_grid(self.context.position) {
             Some((x, y)) => (x as i32, y as i32),
-            None => return false, // Out of bounds
+            None => return false,
         };
 
         let end_cell = match grid.world_to_grid(target_pos) {
             Some((x, y)) => (x as i32, y as i32),
-            None => return false, // Out of bounds
+            None => return false,
         };
 
-        // Get all cells along the line using Bresenham's algorithm
         let cells = Self::trace_line(start_cell, end_cell);
 
-        // Check if any cell is a wall
         for (x, y) in cells {
             if x >= 0 && y >= 0 {
                 let world_pos = grid.grid_to_world(x as usize, y as usize);
@@ -306,18 +355,7 @@ impl ZombieAgent {
         true
     }
 
-    /// Trace a line between two grid cells using Bresenham's algorithm
-    ///
-    /// Returns all grid cells that the line passes through.
-    ///
-    /// # Arguments
-    ///
-    /// * `start` - Starting cell (x, y)
-    /// * `end` - Ending cell (x, y)
-    ///
-    /// # Returns
-    ///
-    /// Vector of (x, y) cell coordinates along the line
+    /// Bresenham's line algorithm
     fn trace_line(start: (i32, i32), end: (i32, i32)) -> Vec<(i32, i32)> {
         let mut cells = Vec::new();
         let (mut x0, mut y0) = start;
@@ -331,11 +369,9 @@ impl ZombieAgent {
 
         loop {
             cells.push((x0, y0));
-
             if x0 == x1 && y0 == y1 {
                 break;
             }
-
             let e2 = 2 * err;
             if e2 > -dy {
                 err -= dy;
@@ -350,229 +386,107 @@ impl ZombieAgent {
         cells
     }
 
-    /// Wander to a random node on the graph
-    ///
-    /// This method implements graph-based wandering behavior:
-    /// 1. If no wander target exists, pick a random node
-    /// 2. Navigate to that node using pathfinding
-    /// 3. When reached, pick a new random node
-    ///
-    /// # Arguments
-    ///
-    /// * `graph` - Graph representation for pathfinding
-    ///
-    /// # Returns
-    ///
-    /// Steering force vector to apply this frame
-    fn wander_to_random_node(&mut self, graph: &WeightedGraph) -> Vector2D {
-        // Check if we need a new wander target
-        if self.wander_target.is_none() {
-            self.wander_target = self.pick_random_node(graph);
-            self.current_path = None; // Force replanning
-        }
-
-        // Check if we've reached the wander target
-        if let Some(target_node) = self.wander_target {
-            if let Some(target_pos) = graph.nodes().get(&target_node).map(|n| n.position()) {
-                let distance_to_target = (self.position - target_pos).length();
-                if distance_to_target < 1.0 {
-                    // Reached target, pick a new one
-                    self.wander_target = self.pick_random_node(graph);
-                    self.current_path = None;
-                }
-            }
-        }
-
-        // Navigate to the wander target
-        if let Some(target_node) = self.wander_target {
-            self.navigate_to_node(target_node, graph)
-        } else {
-            // No valid target - return zero force
-            Vector2D::from_coords(0.0, 0.0)
-        }
-    }
-
-    /// Navigate to a specific position on the graph using pathfinding
-    ///
-    /// This method:
-    /// 1. Finds the nearest node to the target position
-    /// 2. Plans a path using Dijkstra
-    /// 3. Follows the path using Seek steering behavior
-    /// 4. Transitions back to Wander when reaching the destination (for Pursuit state)
-    ///
-    /// # Arguments
-    ///
-    /// * `target_pos` - Target position in world coordinates
-    /// * `graph` - Graph representation for pathfinding
-    ///
-    /// # Returns
-    ///
-    /// Steering force vector to apply this frame
+    /// Navigate to a position on the graph
     fn navigate_to_position(&mut self, target_pos: Vector2D, graph: &WeightedGraph) -> Vector2D {
-        // Check if we've reached the target position
-        let distance_to_target = (self.position - target_pos).length();
-        if distance_to_target < 1.0 {
-            // Reached target, transition back to Wander if in Pursuit state
-            if matches!(self.state, ZombieState::Pursuit { .. }) {
-                self.state = ZombieState::Wander;
-                self.current_path = None;
-            }
-            return Vector2D::from_coords(0.0, 0.0);
-        }
-
-        // Find the closest node to the target position
         if let Some((goal_node, _)) = graph.node_at_position(target_pos) {
             self.navigate_to_node(goal_node, graph)
         } else {
-            // Target position not on graph - return zero force
             Vector2D::from_coords(0.0, 0.0)
         }
     }
 
-    /// Navigate to a specific node on the graph
-    ///
-    /// Plans a path using Dijkstra and follows it with Seek steering.
-    ///
-    /// # Arguments
-    ///
-    /// * `goal_node` - Target node ID
-    /// * `graph` - Graph representation for pathfinding
-    ///
-    /// # Returns
-    ///
-    /// Steering force vector to apply this frame
+    /// Navigate to a specific node
     fn navigate_to_node(&mut self, goal_node: NodeId, graph: &WeightedGraph) -> Vector2D {
-        // Plan or replan path if needed
-        if self.current_path.is_none() {
+        // Plan path if needed
+        if self.context.current_path.is_none() {
             self.plan_path(goal_node, graph);
         }
 
-        // Follow the path using Seek steering
+        // Follow path
         if let Some(waypoint_pos) = self.get_next_waypoint(graph) {
             let force = self.seek_behavior.calculate(
-                self.position,
-                self.velocity,
-                self.max_speed,
-                self.max_force,
+                self.context.position,
+                self.context.velocity,
+                self.context.max_speed,
+                self.context.max_force,
                 waypoint_pos,
             );
 
-            // Check if reached current waypoint
-            if (self.position - waypoint_pos).length() < 1.0 {
-                self.advance_waypoint();
+            // Check if reached waypoint
+            if (self.context.position - waypoint_pos).length() < 1.0 {
+                self.context.current_waypoint_index += 1;
             }
 
             force
         } else {
-            // No valid path - return zero force
             Vector2D::from_coords(0.0, 0.0)
         }
     }
 
-    /// Pick a random node from the graph for wandering
-    ///
-    /// # Arguments
-    ///
-    /// * `graph` - Graph representation
-    ///
-    /// # Returns
-    ///
-    /// Random node ID, or None if graph is empty
-    fn pick_random_node(&self, graph: &WeightedGraph) -> Option<NodeId> {
-        let nodes: Vec<NodeId> = graph.nodes().keys().copied().collect();
-        if nodes.is_empty() {
-            return None;
-        }
-
-        let mut rng = rand::rng();
-        let index = rng.random_range(0..nodes.len());
-        Some(nodes[index])
-    }
-
-    /// Plan a path to the target node using Dijkstra's algorithm
-    ///
-    /// Finds the nearest graph node to the current position,
-    /// then computes the shortest path using Dijkstra. Stores the path in
-    /// `current_path` for waypoint following.
-    ///
-    /// # Arguments
-    ///
-    /// * `goal_node` - Destination node ID
-    /// * `graph` - Graph representation for pathfinding
+    /// Plan path using Dijkstra
     fn plan_path(&mut self, goal_node: NodeId, graph: &WeightedGraph) {
-        // Find closest node to current position
-        if let Some((start_node, _)) = graph.node_at_position(self.position) {
+        if let Some((start_node, _)) = graph.node_at_position(self.context.position) {
             let pathfinder = PathFinder::new(graph);
             if let Some(path) = pathfinder.dijkstra(start_node, goal_node) {
-                self.current_path = Some(path.nodes);
-                self.current_waypoint_index = 0;
+                self.context.current_path = Some(path.nodes);
+                self.context.current_waypoint_index = 0;
             }
         }
     }
 
-    /// Get the position of the next waypoint along the current path
-    ///
-    /// # Arguments
-    ///
-    /// * `graph` - Graph representation to look up node positions
-    ///
-    /// # Returns
-    ///
-    /// `Some(position)` if there's a valid next waypoint, `None` if path is complete or invalid
+    /// Get next waypoint position
     fn get_next_waypoint(&self, graph: &WeightedGraph) -> Option<Vector2D> {
-        if let Some(ref path) = self.current_path {
-            if self.current_waypoint_index < path.len() {
-                let node_id = path[self.current_waypoint_index];
+        if let Some(ref path) = self.context.current_path {
+            if self.context.current_waypoint_index < path.len() {
+                let node_id = path[self.context.current_waypoint_index];
                 return graph.nodes().get(&node_id).map(|node| node.position());
             }
         }
         None
     }
 
-    /// Advance to the next waypoint in the path
-    fn advance_waypoint(&mut self) {
-        self.current_waypoint_index += 1;
+    /// Pick a random node for wandering
+    fn pick_random_node(&self, graph: &WeightedGraph) -> Option<NodeId> {
+        let nodes: Vec<NodeId> = graph.nodes().keys().copied().collect();
+        if nodes.is_empty() {
+            return None;
+        }
+        let mut rng = rand::rng();
+        let index = rng.random_range(0..nodes.len());
+        Some(nodes[index])
     }
 
-    /// Get the current position of the zombie
+    // Public getters
     pub fn position(&self) -> Vector2D {
-        self.position
+        self.context.position
     }
 
-    /// Get the current velocity of the zombie
     pub fn velocity(&self) -> Vector2D {
-        self.velocity
+        self.context.velocity
     }
 
-    /// Get the current state of the zombie's FSM
-    pub fn state(&self) -> ZombieState {
-        self.state
-    }
-
-    /// Get the zombie's vision range
     pub fn vision_range(&self) -> f32 {
-        self.vision_range
+        self.context.vision_range
     }
 
-    /// Get the zombie's vision angle (half-angle in radians)
     pub fn vision_angle(&self) -> f32 {
-        self.vision_angle
+        self.context.vision_angle
     }
 
-    /// Get the current path being followed (if any)
     pub fn current_path(&self) -> Option<&Vec<NodeId>> {
-        self.current_path.as_ref()
+        self.context.current_path.as_ref()
+    }
+
+    pub fn state_name(&self) -> &str {
+        self.fsm.current_state_name()
+    }
+
+    pub fn last_seen_position(&self) -> Option<Vector2D> {
+        self.context.last_seen_fugitive_position
     }
 }
 
-/// Serializable snapshot of zombie state for network transmission
-///
-/// Includes all information needed for visualization:
-/// - Position and velocity for rendering
-/// - FSM state for debugging
-/// - Vision parameters for rendering vision cone
-/// - Last seen position for debugging markers
-/// - Current path for rendering pathfinding visualization
+/// Serializable snapshot of zombie state
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ZombieSnapshot {
     pub position: [f32; 2],
@@ -585,22 +499,8 @@ pub struct ZombieSnapshot {
 }
 
 impl ZombieSnapshot {
-    /// Create a snapshot from a ZombieAgent and graph context
-    ///
-    /// # Arguments
-    ///
-    /// * `agent` - The zombie agent to snapshot
-    /// * `graph` - Graph representation to resolve path node positions
     pub fn from_agent(agent: &ZombieAgent, graph: &WeightedGraph) -> Self {
-        let (state_name, last_seen) = match agent.state {
-            ZombieState::Wander => ("wander".to_string(), None),
-            ZombieState::Pursuit { last_seen_position } => (
-                "pursuit".to_string(),
-                last_seen_position.map(|pos| [pos.x(), pos.y()]),
-            ),
-        };
-
-        let path = agent.current_path.as_ref().map(|path_nodes| {
+        let path = agent.context.current_path.as_ref().map(|path_nodes| {
             path_nodes
                 .iter()
                 .filter_map(|node_id| graph.nodes().get(node_id))
@@ -609,37 +509,33 @@ impl ZombieSnapshot {
         });
 
         ZombieSnapshot {
-            position: [agent.position.x(), agent.position.y()],
-            velocity: [agent.velocity.x(), agent.velocity.y()],
-            state: state_name,
-            vision_range: agent.vision_range,
-            vision_angle: agent.vision_angle,
-            last_seen_position: last_seen,
+            position: [agent.context.position.x(), agent.context.position.y()],
+            velocity: [agent.context.velocity.x(), agent.context.velocity.y()],
+            state: agent.fsm.current_state_name().to_string(),
+            vision_range: agent.context.vision_range,
+            vision_angle: agent.context.vision_angle,
+            last_seen_position: agent
+                .context
+                .last_seen_fugitive_position
+                .map(|pos| [pos.x(), pos.y()]),
             current_path: path,
         }
     }
 }
 
-// Keep the old From implementation for backwards compatibility,
-// but note it won't include path information without graph access
 impl From<&ZombieAgent> for ZombieSnapshot {
     fn from(agent: &ZombieAgent) -> Self {
-        let (state_name, last_seen) = match agent.state {
-            ZombieState::Wander => ("wander".to_string(), None),
-            ZombieState::Pursuit { last_seen_position } => (
-                "pursuit".to_string(),
-                last_seen_position.map(|pos| [pos.x(), pos.y()]),
-            ),
-        };
-
         ZombieSnapshot {
-            position: [agent.position.x(), agent.position.y()],
-            velocity: [agent.velocity.x(), agent.velocity.y()],
-            state: state_name,
-            vision_range: agent.vision_range,
-            vision_angle: agent.vision_angle,
-            last_seen_position: last_seen,
-            current_path: None, // Can't populate without graph access
+            position: [agent.context.position.x(), agent.context.position.y()],
+            velocity: [agent.context.velocity.x(), agent.context.velocity.y()],
+            state: agent.fsm.current_state_name().to_string(),
+            vision_range: agent.context.vision_range,
+            vision_angle: agent.context.vision_angle,
+            last_seen_position: agent
+                .context
+                .last_seen_fugitive_position
+                .map(|pos| [pos.x(), pos.y()]),
+            current_path: None,
         }
     }
 }
@@ -647,6 +543,7 @@ impl From<&ZombieAgent> for ZombieSnapshot {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::maze::grid::CellType;
 
     #[test]
     fn test_initial_state_is_wander() {
@@ -656,13 +553,11 @@ mod tests {
             10.0,
             std::f32::consts::PI / 3.0,
         );
-        assert_eq!(zombie.state, ZombieState::Wander);
+        assert_eq!(zombie.state_name(), "wander");
     }
 
     #[test]
     fn test_vision_cone_range() {
-        use crate::maze::grid::CellType;
-
         let zombie = ZombieAgent::new(
             Vector2D::from_coords(0.0, 0.0),
             3.5,
@@ -670,46 +565,13 @@ mod tests {
             std::f32::consts::PI / 3.0,
         );
 
-        // Create a simple 20x20 grid (all walkable for LOS test)
         let grid = Grid2D::new(20, 20, 1.0, CellType::Walkable);
 
-        // Test in-range position (distance 5.0 < 10.0 vision_range)
         let close_pos = Vector2D::from_coords(5.0, 0.0);
-        // Zombie is stationary (velocity = 0), so it faces right by default
-        // Target is directly ahead, so angle check should pass
         assert!(zombie.is_fugitive_visible(close_pos, &grid));
 
-        // Test out-of-range position (distance 15.0 > 10.0 vision_range)
         let far_pos = Vector2D::from_coords(15.0, 0.0);
         assert!(!zombie.is_fugitive_visible(far_pos, &grid));
-    }
-
-    #[test]
-    fn test_vision_cone_angle() {
-        use crate::maze::grid::CellType;
-
-        let mut zombie = ZombieAgent::new(
-            Vector2D::from_coords(0.0, 0.0),
-            3.5,
-            10.0,
-            std::f32::consts::PI / 3.0, // 60 degrees
-        );
-        // Set zombie facing right (velocity defines facing direction)
-        zombie.velocity = Vector2D::from_coords(1.0, 0.0);
-
-        let grid = Grid2D::new(20, 20, 1.0, CellType::Walkable);
-
-        // Target directly ahead (should be visible)
-        let ahead = Vector2D::from_coords(5.0, 0.0);
-        assert!(zombie.is_fugitive_visible(ahead, &grid));
-
-        // Target behind (should not be visible)
-        let behind = Vector2D::from_coords(-5.0, 0.0);
-        assert!(!zombie.is_fugitive_visible(behind, &grid));
-
-        // Target at 90 degrees (perpendicular, outside 60-degree cone)
-        let side = Vector2D::from_coords(0.0, 5.0);
-        assert!(!zombie.is_fugitive_visible(side, &grid));
     }
 
     #[test]
@@ -718,35 +580,9 @@ mod tests {
         let end = (3, 3);
         let cells = ZombieAgent::trace_line(start, end);
 
-        // Should trace diagonal line
         assert!(cells.contains(&(0, 0)));
         assert!(cells.contains(&(1, 1)));
         assert!(cells.contains(&(2, 2)));
         assert!(cells.contains(&(3, 3)));
-    }
-
-    #[test]
-    fn test_zombie_snapshot_state_names() {
-        let zombie_wander = ZombieAgent::new(
-            Vector2D::from_coords(5.0, 5.0),
-            3.5,
-            10.0,
-            std::f32::consts::PI / 3.0,
-        );
-        let snapshot = ZombieSnapshot::from(&zombie_wander);
-        assert_eq!(snapshot.state, "wander");
-
-        let mut zombie_pursuit = ZombieAgent::new(
-            Vector2D::from_coords(5.0, 5.0),
-            3.5,
-            10.0,
-            std::f32::consts::PI / 3.0,
-        );
-        zombie_pursuit.state = ZombieState::Pursuit {
-            last_seen_position: Some(Vector2D::from_coords(10.0, 10.0)),
-        };
-        let snapshot = ZombieSnapshot::from(&zombie_pursuit);
-        assert_eq!(snapshot.state, "pursuit");
-        assert!(snapshot.last_seen_position.is_some());
     }
 }

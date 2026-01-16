@@ -6,6 +6,7 @@ pub mod pathfinding;
 pub mod steering;
 pub mod game_state;
 pub mod agents;
+pub mod ic;
 
 // Re-export commonly used types
 pub use types::{Vector2D, Node, NodeId, NodeType, Edge};

@@ -29,6 +29,7 @@ fn test_fugitive_escapes_no_zombies() {
         zombie_vision_angle: std::f32::consts::PI / 3.0,
         fugitive_vision_range: 10.0,
         fugitive_vision_angle: std::f32::consts::PI / 3.0,
+        braid_probability: 0.3,
     };
 
     let mut game = GameState::new(config);
@@ -76,6 +77,7 @@ fn test_fugitive_captured_by_zombies() {
         zombie_vision_angle: std::f32::consts::PI / 2.0, // Wide angle
         fugitive_vision_range: 5.0,
         fugitive_vision_angle: std::f32::consts::PI / 4.0,
+        braid_probability: 0.3,
     };
 
     let mut game = GameState::new(config);
@@ -129,6 +131,7 @@ fn test_zombie_state_transitions() {
         zombie_vision_angle: std::f32::consts::PI / 4.0,
         fugitive_vision_range: 8.0,
         fugitive_vision_angle: std::f32::consts::PI / 3.0,
+        braid_probability: 0.3,
     };
 
     let mut game = GameState::new(config);
@@ -201,6 +204,7 @@ fn test_deterministic_simulation() {
         zombie_vision_angle: std::f32::consts::PI / 3.0,
         fugitive_vision_range: 8.0,
         fugitive_vision_angle: std::f32::consts::PI / 3.0,
+        braid_probability: 0.3,
     };
 
     // Run first simulation
@@ -268,6 +272,7 @@ fn test_performance_baseline() {
         zombie_vision_angle: std::f32::consts::PI / 3.0,
         fugitive_vision_range: 8.0,
         fugitive_vision_angle: std::f32::consts::PI / 3.0,
+        braid_probability: 0.3,
     };
 
     let mut game = GameState::new(config);
@@ -318,6 +323,7 @@ fn test_fugitive_replanning_with_visible_zombies() {
         zombie_vision_angle: std::f32::consts::PI / 3.0,
         fugitive_vision_range: 10.0, // Fugitive has better vision
         fugitive_vision_angle: std::f32::consts::PI / 2.0, // Wide angle
+        braid_probability: 0.3,
     };
 
     let mut game = GameState::new(config);
@@ -365,6 +371,7 @@ fn test_minimal_scenario() {
         zombie_vision_angle: std::f32::consts::PI / 3.0,
         fugitive_vision_range: 8.0,
         fugitive_vision_angle: std::f32::consts::PI / 3.0,
+        braid_probability: 0.3,
     };
 
     let mut game = GameState::new(config);

@@ -23,6 +23,8 @@ pub struct GameConfig {
     pub fugitive_vision_range: f32,
     #[serde(default = "default_fugitive_vision_angle")]
     pub fugitive_vision_angle: f32,
+    #[serde(default = "default_braid_probability")]
+    pub braid_probability: f32,
 }
 
 fn default_cell_size() -> f32 {
@@ -43,6 +45,10 @@ fn default_fugitive_vision_angle() -> f32 {
     std::f32::consts::PI / 2.0 // 90 degrees half-angle (π/2 radians) = 180 degree cone
 }
 
+fn default_braid_probability() -> f32 {
+    0.3 // 30% chance of adding loops (moderate connectivity)
+}
+
 impl Default for GameConfig {
     fn default() -> Self {
         GameConfig {
@@ -58,6 +64,7 @@ impl Default for GameConfig {
             fugitive_vision_angle: default_fugitive_vision_angle(),
             zombie_vision_range: default_zombie_vision_range(),
             zombie_vision_angle: default_zombie_vision_angle(),
+            braid_probability: default_braid_probability(),
         }
     }
 }
@@ -84,15 +91,38 @@ pub struct GameState {
 }
 
 impl GameState {
+    /// Calculate vision range based on maze dimensions
+    fn calculate_vision_range(maze_width: usize, maze_height: usize, cell_size: f32, factor: f32) -> f32 {
+        let maze_diagonal = ((maze_width.pow(2) + maze_height.pow(2)) as f32).sqrt() * cell_size;
+        maze_diagonal * factor
+    }
+
     /// Create a new game state with the given configuration
-    pub fn new(config: GameConfig) -> Self {
+    pub fn new(mut config: GameConfig) -> Self {
+        // Calculate vision ranges based on maze size if not explicitly set
+        // Use a heuristic: zombie sees ~20% of maze diagonal, fugitive ~25%
+        let maze_diagonal = Self::calculate_vision_range(
+            config.maze_width,
+            config.maze_height,
+            config.cell_size,
+            1.0,
+        );
+
+        // If using default vision values, scale them based on maze size
+        // Clamped to reasonable min/max values
+        if (config.zombie_vision_range - 4.0).abs() < 0.1 {
+            config.zombie_vision_range = (maze_diagonal * 0.20).max(4.0).min(8.0);
+        }
+        if (config.fugitive_vision_range - 5.0).abs() < 0.1 {
+            config.fugitive_vision_range = (maze_diagonal * 0.25).max(5.0).min(10.0);
+        }
         // Generate maze
         let mut maze_gen = if let Some(seed) = config.maze_seed {
             BraidedMazeGenerator::new_seeded(
                 config.maze_width,
                 config.maze_height,
                 config.cell_size,
-                0.5_f32,
+                config.braid_probability,
                 seed,
             )
         } else {
@@ -100,7 +130,7 @@ impl GameState {
                 config.maze_width,
                 config.maze_height,
                 config.cell_size,
-                0.5_f32,
+                config.braid_probability,
             )
         };
 

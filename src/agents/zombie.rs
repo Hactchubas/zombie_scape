@@ -325,7 +325,7 @@ impl ZombieAgent {
             self.context.position,
             self.context.velocity,
             self.context.max_speed,
-            self.context.max_force * 1.5, // Extra force for pursuit
+            self.context.max_force,
             predicted_pos,
         )
     }
